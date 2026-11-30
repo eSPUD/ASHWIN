@@ -97,35 +97,99 @@ export const POST: Question[] = [
 export const QUESTIONS: Record<Part, Question[]> = { pre: PRE, post: POST };
 export type Answers = Record<string, string[]>; // question id → chosen option ids
 
-/** What today's session does after the pre-session answers (most restrictive first). */
-export type PreAction = 'halt' | 'hold' | 'regress' | 'caution' | 'proceed';
+/**
+ * What today's session does after the pre-session answers, most serious last:
+ *   halt    urgent: contact the surgical team today (red flags, or a "pop" / giving way)
+ *   refer   worsening recovery: see a doctor before continuing physiotherapy
+ *   hold    (older records only) session held for the day
+ *   regress a single flare: today drops to the previous phase's dose
+ *   caution go ahead, with guidance
+ */
+export type PreAction = 'halt' | 'refer' | 'hold' | 'regress' | 'caution' | 'proceed';
 /** What the next session should do after the post-session answers. */
 export type PostAction = 'reduce' | 'hold_load' | 'progress' | 'maintain';
-export interface Outcome<A extends string> { action: A; title: string; messages: string[] }
+export interface Outcome<A extends string> {
+  action: A; title: string; messages: string[];
+  /** Triage only: what to do now, in order. */
+  steps?: string[];
+  /** Triage only: how soon to contact the doctor. */
+  urgency?: 'today' | 'soon';
+}
 
 const has = (a: Answers, q: string, ...ids: string[]) => (a[q] ?? []).some((x) => ids.includes(x));
+/** Resting pain as a level 0–3 (0–2, 3–4, 5–6, 7–10 out of 10), or undefined. */
+const painLevel = (a?: Answers) => { const i = ['A', 'B', 'C', 'D'].indexOf((a?.pre_pain ?? [])[0]); return i < 0 ? undefined : i; };
+const PAIN_WORDS = ['0–2', '3–4', '5–6', '7–10'];
+const EMERGENCY = 'Chest pain, trouble breathing or coughing blood: call your emergency number now.';
 
-/** Pre-session decision (Part 3 of the questionnaire, plus each option's own guidance). */
-export function preOutcome(a: Answers): Outcome<PreAction> {
-  const msgs: string[] = [];
-  if (has(a, 'pre_redflags', 'C', 'D', 'E')) {
+/** Blocks the exercises: urgent today, or worsening recovery that needs a doctor first. */
+export const isTriage = (action: string) => action === 'halt' || action === 'refer' || action === 'hold';
+
+/**
+ * Pre-session decision: the questionnaire's decision matrix, plus triage for worsening recovery.
+ * `history`: earlier pre-session answers for this patient, most recent first (used for trends).
+ */
+export function preOutcome(a: Answers, history: Answers[] = []): Outcome<PreAction> {
+  // 1. Urgent: possible clot, infection, nerve injury, or a re-injury. Surgical team today.
+  const urgent: string[] = [];
+  if (has(a, 'pre_redflags', 'C')) urgent.push('New calf pain, warmth or swelling in one leg can be a blood clot (DVT).');
+  if (has(a, 'pre_redflags', 'D')) urgent.push('Fever, chills, spreading redness or drainage can mean a wound infection.');
+  if (has(a, 'pre_redflags', 'E')) urgent.push('New numbness, pins and needles or weakness can mean a nerve problem.');
+  if (has(a, 'pre_24h', 'D')) urgent.push('A "pop", giving way or locking can mean the repair, graft or joint has been injured.');
+  if (urgent.length) {
     return {
-      action: 'halt', title: 'Please don\'t exercise today.',
-      messages: ['You reported a warning sign (possible clot, infection or nerve problem). Contact your surgical team today. If you have chest pain or trouble breathing, call your emergency number now.'],
+      action: 'halt', urgency: 'today', title: 'Stop: contact your surgical team today.', messages: urgent,
+      steps: [
+        "Don't do today's exercises.",
+        "Call your surgeon's office or surgical team today. If you can't reach them, go to urgent care.",
+        "Share today's session report so they can see your answers.",
+        EMERGENCY,
+      ],
     };
   }
+
+  // 2. Worsening recovery: severe pain, repeated flares, or resting pain rising over sessions.
+  const worse: string[] = [];
+  const now = painLevel(a), p1 = painLevel(history[0]), p2 = painLevel(history[1]);
+  if (now === 3) worse.push('Severe pain at rest (7–10 out of 10) isn\'t expected at this stage of recovery.');
+  else if (now !== undefined && now >= 2 && p1 !== undefined && p2 !== undefined && p2 < p1 && p1 < now) {
+    worse.push(`Your resting pain has gone up at each of your last 3 sessions (${PAIN_WORDS[p2]} → ${PAIN_WORDS[p1]} → ${PAIN_WORDS[now]} out of 10).`);
+  } else if (now === 2 && p1 === 2 && p2 === 2) {
+    worse.push('Your resting pain has stayed moderate (5–6 out of 10) for 3 sessions in a row.');
+  }
+  const flares = [a, ...history.slice(0, 2)].filter((x) => has(x, 'pre_24h', 'C')).length;
+  if (has(a, 'pre_24h', 'C') && flares >= 2) worse.push(`Your joint stayed swollen or sore for more than 24 hours after ${flares} of your last 3 sessions: the exercises may be more than it can handle right now.`);
+  if (worse.length) {
+    return {
+      action: 'refer', urgency: 'soon', title: 'Please see your doctor before continuing physiotherapy.', messages: worse,
+      steps: [
+        'Pause your exercise programme: no camera exercises today.',
+        'Contact your doctor or surgeon\'s office in the next 1–2 days, sooner if it gets worse.',
+        'Share today\'s session report so they can see how your recovery is going.',
+        'Rest, and ice and elevate as advised. Answer these questions again before your next session.',
+        EMERGENCY,
+      ],
+    };
+  }
+
+  // 3. Calibrate today's session.
+  const msgs: string[] = [];
   let action: PreAction = 'proceed';
-  const bump = (x: PreAction) => { const order: PreAction[] = ['proceed', 'caution', 'regress', 'hold', 'halt']; if (order.indexOf(x) > order.indexOf(action)) action = x; };
-  if (has(a, 'pre_24h', 'D')) { bump('hold'); msgs.push('A "pop", giving way or locking needs checking: hold today\'s session and contact your physiotherapist or surgeon.'); }
-  if (has(a, 'pre_pain', 'D')) { bump('hold'); msgs.push('Your pain is high (7–10). Skip the camera exercises today; only do the gentle movements your therapist showed you, and contact your team if it doesn\'t settle.'); }
+  const bump = (x: PreAction) => { const order: PreAction[] = ['proceed', 'caution', 'regress']; if (order.indexOf(x) > order.indexOf(action)) action = x; };
   if (has(a, 'pre_24h', 'C')) { bump('regress'); msgs.push('Your joint flared for more than 24 hours after last time, so today drops back to the previous phase\'s sets and reps. Ice and elevate as advised.'); }
   if (has(a, 'pre_pain', 'C')) { bump('caution'); msgs.push('Moderate pain (5–6): move about a quarter to a half less far than usual today. The coach\'s targets are upper limits, not goals.'); }
   if (has(a, 'pre_pain', 'B')) msgs.push('Mild pain (3–4): fine to go ahead; tell the coach if it rises during a set.');
   if (has(a, 'pre_ready', 'B')) { bump('caution'); msgs.push('Pain medication can hide warning pain: keep your effort light (4 out of 10 or less) and don\'t push the range today.'); }
   if (has(a, 'pre_ready', 'C')) { bump('caution'); msgs.push('Read your precautions under "This week, remember" before you start. If anything is still unclear, ask your physiotherapist before exercising.'); }
-  const title = { halt: '', hold: 'Please hold today\'s session.', regress: 'Lighter session today.', caution: 'Go ahead, with care.', proceed: 'You\'re ready to start.' }[action];
+  const title = { regress: 'Lighter session today.', caution: 'Go ahead, with care.', proceed: 'You\'re ready to start.' }[action as 'regress' | 'caution' | 'proceed'];
   if (action === 'proceed' && !msgs.length) msgs.push('Thanks. Your exercises are ready below.');
   return { action, title, messages: msgs };
+}
+
+/** Earlier pre-session answers for the same patient (own plans share history across weeks), most recent first. */
+export function preHistory(all: QResponse[], planId: string, beforeDay: string): Answers[] {
+  const same = (id: string) => (planId.startsWith('my_') ? id.startsWith('my_') : id === planId);
+  return all.filter((r) => r.part === 'pre' && r.day < beforeDay && same(r.plan.id)).sort((x, y) => y.day.localeCompare(x.day)).map((r) => r.answers);
 }
 
 /** Numbers in an RPE range like "2–4 / 10". */

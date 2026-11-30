@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { POST, PRE, findResponse, loadResponses, postOutcome, preOutcome, saveResponse, QResponse } from '../src/core/questionnaire';
+import { POST, PRE, findResponse, loadResponses, postOutcome, preHistory, preOutcome, saveResponse, QResponse } from '../src/core/questionnaire';
 import { buildReport, reportText } from '../src/core/report';
 
 const all = (id: string) => Object.fromEntries(PRE.map((q) => [q.id, [id]]));
@@ -15,9 +15,28 @@ describe('pre-session questionnaire', () => {
   it('any red flag halts the session, even alongside "feeling well"', () => {
     expect(preOutcome({ ...all('A'), pre_redflags: ['A', 'D'] }).action).toBe('halt');
   });
-  it('severe pain or a "pop" holds the session', () => {
-    expect(preOutcome({ ...all('A'), pre_pain: ['D'] }).action).toBe('hold');
-    expect(preOutcome({ ...all('A'), pre_24h: ['D'] }).action).toBe('hold');
+  it('a "pop" or giving way is urgent: surgical team today', () => {
+    const o = preOutcome({ ...all('A'), pre_24h: ['D'] });
+    expect([o.action, o.urgency]).toEqual(['halt', 'today']);
+    expect(o.steps?.join(' ')).toMatch(/surgical team today/);
+  });
+  it('severe pain at rest refers to a doctor before continuing physiotherapy', () => {
+    const o = preOutcome({ ...all('A'), pre_pain: ['D'] });
+    expect([o.action, o.urgency]).toEqual(['refer', 'soon']);
+    expect(o.steps?.[0]).toMatch(/Pause your exercise programme/);
+  });
+  it('worsening trend: resting pain rising over 3 sessions refers to a doctor', () => {
+    const p = (x: string) => ({ ...all('A'), pre_pain: [x] });
+    expect(preOutcome(p('C'), [p('B'), p('A')]).action).toBe('refer');
+    expect(preOutcome(p('C'), [p('B'), p('A')]).messages[0]).toMatch(/0–2 → 3–4 → 5–6/);
+    expect(preOutcome(p('C'), [p('C'), p('C')]).action).toBe('refer'); // moderate pain that isn't settling
+    expect(preOutcome(p('C'), [p('C'), p('B')]).action).toBe('caution'); // not a trend yet
+    expect(preOutcome(p('C'), []).action).toBe('caution'); // first session: no history
+  });
+  it('worsening trend: repeated 24-hour flares refer to a doctor; a single flare only regresses', () => {
+    const f = { ...all('A'), pre_24h: ['C'] };
+    expect(preOutcome(f, [all('A'), all('A')]).action).toBe('regress');
+    expect(preOutcome(f, [all('A'), f]).action).toBe('refer');
   });
   it('a flare lasting over 24 hours regresses today\'s dose', () => {
     expect(preOutcome({ ...all('A'), pre_24h: ['C'] }).action).toBe('regress');
@@ -55,6 +74,15 @@ describe('questionnaire log and report', () => {
     saveResponse(resp('pre', { ...all('A'), pre_24h: ['C'] }), s);
     expect(loadResponses(s)).toHaveLength(1);
     expect(findResponse('pre', '2026-11-12', 'my_tka', s)?.outcome.action).toBe('regress');
+  });
+  it('history covers the patient\'s own plans across weeks, most recent first, excluding today', () => {
+    const r = (day: string, plan: string, pain: string): QResponse => ({ ...resp('pre', { ...all('A'), pre_pain: [pain] }), id: day + plan, day, plan: { id: plan, title: '' } });
+    const all3 = [r('2026-11-10', 'my_tka_left_wk5', 'A'), r('2026-11-11', 'my_tka_left_wk6', 'B'), r('2026-11-11', 'tka_wk2_left', 'D'), r('2026-11-12', 'my_tka_left_wk6', 'C')];
+    expect(preHistory(all3, 'my_tka_left_wk6', '2026-11-12').map((a) => a.pre_pain[0])).toEqual(['B', 'A']);
+  });
+  it('a triaged day is flagged at the top of the emailed summary', () => {
+    const t = reportText(buildReport([], '2026-11-12', 'my_tka', undefined, [resp('pre', { ...all('A'), pre_pain: ['D'] })]));
+    expect(t).toMatch(/TRIAGE \(pre-session check\): Please see your doctor/);
   });
   it('a halted day still produces a report with the answers', () => {
     const pre = resp('pre', { ...all('A'), pre_redflags: ['C'] });

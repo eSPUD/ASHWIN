@@ -2,7 +2,7 @@
 // record; the report summarises a day's sets: adherence, safety events, uncertain readings,
 // pain check-ins, and per-exercise peak angles vs targets and limits. Pure and testable.
 import { HOLD_GRACE_S, Verdict } from './rules';
-import { QResponse, QUESTIONS, answerText } from './questionnaire';
+import { QResponse, QUESTIONS, answerText, isTriage } from './questionnaire';
 
 export interface SetRecord {
   id: string;
@@ -127,6 +127,7 @@ export function reportText(r: Report): string {
   const lines = [
     `ASHWIN session report: ${r.day}${r.firstAt ? ` (${time(r.firstAt)}–${time(r.lastAt!)})` : ''}`,
     r.plan ? `Plan: ${r.plan.title}${r.plan.detail ? ` (${r.plan.detail})` : ''}${r.plan.phase ? ` · ${r.plan.phase}` : ''}` : 'Plan: —',
+    ...(r.pre && isTriage(r.pre.outcome.action) ? ['', `TRIAGE (pre-session check): ${r.pre.outcome.title} ${r.pre.outcome.messages.join(' ')} Exercises were paused for the day.`] : []),
     '',
     `Adherence: ${r.setsDone} of ${r.setsPrescribed} prescribed sets (${Math.round(r.adherence * 100)}%), ${r.totalReps} reps in total.`,
     `Safety: ${r.unsafe.length} set(s) crossed a precaution; ${r.uncertain.length} set(s) too close to call; ${r.escalations} escalation(s).`,

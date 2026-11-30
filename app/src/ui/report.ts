@@ -5,7 +5,7 @@ import { TEMPLATES } from '../core/library';
 import { cardFromPlan, currentPlan, doseFor, therapyOf } from '../core/plan';
 import { simDayKey } from '../core/clock';
 import { Report, SetRecord, buildReport, heldCount, loadRecords, reportText, setPeak } from '../core/report';
-import { QResponse, QUESTIONS, answerText, loadResponses } from '../core/questionnaire';
+import { QResponse, QUESTIONS, answerText, isTriage, loadResponses } from '../core/questionnaire';
 import { RED_FLAGS } from '../core/progression';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -87,7 +87,10 @@ function render() {
   const r = buildReport(records, day, planId, prescribedFor(planId), responses);
   report = r;
   const notes: string[] = [];
-  if (r.pre && (r.pre.outcome.action === 'halt' || r.pre.outcome.action === 'hold')) notes.push(`<b class="bad">Session ${r.pre.outcome.action === 'halt' ? 'halted' : 'held'} at the pre-session check (${time(r.pre.t)}):</b> ${esc(r.pre.outcome.messages.join(' '))}`);
+  if (r.pre && isTriage(r.pre.outcome.action)) {
+    const label = r.pre.outcome.action === 'halt' ? 'Urgent: patient told to contact the surgical team today' : r.pre.outcome.action === 'refer' ? 'Worsening recovery: patient referred to a doctor before continuing physiotherapy' : 'Session held';
+    notes.push(`<b class="bad">${label} (pre-session check, ${time(r.pre.t)}).</b> ${esc(r.pre.outcome.messages.join(' '))} Exercises were paused for the day.`);
+  }
   else if (r.pre && r.pre.outcome.action !== 'proceed') notes.push(`<b>Pre-session check (${time(r.pre.t)}):</b> ${esc(r.pre.outcome.title)} ${esc(r.pre.outcome.messages.join(' '))}`);
   if (r.post) notes.push(`<b>Post-session check (${time(r.post.t)}):</b> ${esc(r.post.outcome.title)} ${esc(r.post.outcome.messages.join(' '))}`);
   for (const e of r.exercises.filter((x) => x.holdGoal && x.timedReps && x.heldReps < x.timedReps * 0.8)) notes.push(`${esc(e.label)}: held the end position for ${e.holdGoal} s in ${e.heldReps} of ${e.timedReps} reps.`);
@@ -141,7 +144,7 @@ function render() {
 function qCard(part: 'pre' | 'post', q?: QResponse): string {
   const name = part === 'pre' ? 'Before the session' : 'After the session';
   if (!q) return `<div class="rep-q-card"><h3>${name}</h3><p class="muted">Not answered.</p></div>`;
-  const tone = ['halt', 'hold', 'reduce'].includes(q.outcome.action) ? 'bad' : ['regress', 'caution', 'hold_load'].includes(q.outcome.action) ? 'warn' : 'good';
+  const tone = isTriage(q.outcome.action) || q.outcome.action === 'reduce' ? 'bad' : ['regress', 'caution', 'hold_load'].includes(q.outcome.action) ? 'warn' : 'good';
   const rows = QUESTIONS[part].map((qq) => {
     const stop = (q.answers[qq.id] ?? []).some((id) => qq.options.find((o) => o.id === id)?.stop);
     return `<dt>${esc(qq.title)}</dt><dd${stop ? ' class="flag"' : ''}>${esc(answerText(qq, q.answers[qq.id]))}</dd>`;

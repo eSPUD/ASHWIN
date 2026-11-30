@@ -15,10 +15,10 @@ import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
 import { Cue, CueEngine, limitState } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
 import { simDayKey, simNow } from '../core/clock';
-import { SetRecord, loadRecords, saveRecord } from '../core/report';
+import { SetRecord, buildReport, loadRecords, reportText, saveRecord } from '../core/report';
 import { activeExercises, cardFromPlan, currentPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
 import { PHASES, PhaseEntry, RED_FLAGS, entryFor, exerciseForPhase, phaseFor, phaseLabel, rpeFor } from '../core/progression';
-import { Answers, Part, QResponse, QUESTIONS, findResponse, postOutcome, preOutcome, saveResponse } from '../core/questionnaire';
+import { Answers, Part, QResponse, QUESTIONS, findResponse, isTriage, loadResponses, postOutcome, preHistory, preOutcome, saveResponse } from '../core/questionnaire';
 import { HOLD_GRACE_S } from '../core/rules';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
@@ -159,7 +159,7 @@ function stopCamera() {
 
 /** Camera on only when this week has something to coach; off (and never requested) otherwise. */
 async function syncCamera() {
-  if (restWeek()) { stopCamera(); return; }
+  if (restWeek() || blockedToday()) { stopCamera(); return; } // nothing to coach, or referred to a doctor
   if (video.srcObject || video.getAttribute('src')) return;
   await startWebcam().catch((e) => { console.warn('webcam unavailable', e); $('setup-hint').textContent = 'Camera unavailable: allow camera access, or choose Settings → Camera → Video file.'; });
 }
@@ -387,7 +387,7 @@ function updateStartButton() {
   b.disabled = false;
   syncFinishButton();
   if (restWeek()) { b.textContent = 'Nothing to coach this week'; b.disabled = true; return; }
-  if (blockedToday()) { b.textContent = 'Session on hold today'; b.disabled = true; return; }
+  if (blockedToday()) { b.textContent = state.pre!.outcome.action === 'halt' ? 'Stopped: contact your surgical team' : 'Paused: see your doctor first'; b.disabled = true; return; }
   if (!state.pre && state.phase === 'idle') { b.textContent = 'Start: 4 quick questions first'; return; }
   if (state.phase === 'recording') b.textContent = 'Stop set';
   else if (state.phase === 'positioning' || state.phase === 'countdown') b.textContent = 'Cancel';
@@ -629,7 +629,8 @@ function qnIntro(part: Part): string {
     : `Well done. Before you finish, please fill in ${n} quick questions on the screen about today's session. Question one.`;
 }
 
-const blockedToday = () => !!state.pre && (state.pre.outcome.action === 'halt' || state.pre.outcome.action === 'hold');
+/** Triage: urgent, or worsening recovery that needs a doctor first. No physiotherapy today. */
+const blockedToday = () => !!state.pre && isTriage(state.pre.outcome.action);
 
 /** 24-hour flare: today's reps drop to the previous phase's dose (own plan only). */
 function applyPre() {
@@ -706,7 +707,7 @@ function renderQnOutcome(box: HTMLElement, head: string, speak: boolean) {
   if (!resp) {
     const rpe = rpeFor(state.card === MY_CARD && MY_PLAN ? MY_PLAN.week : state.card.post_op_week).range;
     const unsafe = loadRecords().filter((r) => r.day === simDayKey() && r.plan.id === state.card.card_id && r.verdict === 'unsafe').length;
-    const outcome = part === 'pre' ? preOutcome(answers) : postOutcome(answers, rpe, unsafe);
+    const outcome = part === 'pre' ? preOutcome(answers, preHistory(loadResponses(), state.card.card_id, simDayKey())) : postOutcome(answers, rpe, unsafe);
     const now = simNow();
     resp = { id: `${now.getTime()}-${part}`, part, t: now.toISOString(), day: simDayKey(now), plan: { id: state.card.card_id, title: planTitle(state.card).title }, answers, outcome };
     saveResponse(resp);
@@ -714,18 +715,32 @@ function renderQnOutcome(box: HTMLElement, head: string, speak: boolean) {
     if (part === 'pre') { state.pre = resp; applyPre(); renderPlan(); } else state.post = resp;
   }
   const o = resp.outcome;
-  const tone = o.action === 'halt' || o.action === 'hold' || o.action === 'reduce' ? 'bad' : o.action === 'regress' || o.action === 'caution' || o.action === 'hold_load' ? 'warn' : 'good';
-  const blocked = part === 'pre' && (o.action === 'halt' || o.action === 'hold');
+  const tone = isTriage(o.action) || o.action === 'reduce' ? 'bad' : o.action === 'regress' || o.action === 'caution' || o.action === 'hold_load' ? 'warn' : 'good';
+  const blocked = part === 'pre' && isTriage(o.action);
+  const steps = o.steps ?? [];
   box.innerHTML = `${head}
-    <div class="qn-outcome tone-${tone}"><h3>${esc(o.title)}</h3><ul>${o.messages.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
-      ${blocked ? '<p class="qn-saved">Your answers are saved in today\'s session report for your care team.</p>' : '<p class="qn-saved">Saved in today\'s session report.</p>'}</div>
+    <div class="qn-outcome tone-${tone}${blocked ? ' triage' : ''}">
+      ${blocked ? `<p class="triage-tag">${o.urgency === 'today' ? 'Urgent · contact today' : 'See your doctor · next 1–2 days'}</p>` : ''}
+      <h3>${esc(o.title)}</h3>
+      ${blocked ? '<p class="triage-why">Why:</p>' : ''}<ul>${o.messages.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
+      ${steps.length ? `<p class="triage-why">What to do now:</p><ol class="triage-steps">${steps.map((x) => `<li${/emergency/i.test(x) ? ' class="emergency"' : ''}>${esc(x)}</li>`).join('')}</ol>` : ''}
+      ${blocked ? `<div class="triage-actions"><button type="button" class="primary" id="qn-email">Email my report to my doctor</button><a class="button" href="/report.html">Open today's report</a></div>
+        <p class="qn-saved">Your exercises are paused and the camera is off. Your answers are saved in today's session report.</p>` : '<p class="qn-saved">Saved in today\'s session report.</p>'}</div>
     <div class="qn-nav"><button type="button" class="link" id="qn-redo">Change my answers</button>
       ${blocked ? '' : `<button type="button" class="primary" id="qn-done">${part === 'pre' ? 'Start exercises →' : 'Done'}</button>`}</div>`;
+  const email = box.querySelector<HTMLButtonElement>('#qn-email');
+  if (email) email.onclick = () => {
+    // Opens the patient's own email app with today's report; nothing is sent automatically.
+    const r = buildReport(loadRecords(), resp!.day, state.card.card_id, undefined, loadResponses());
+    const body = [`${o.title}`, ...o.messages.map((m) => `- ${m}`), '', reportText(r)].join('\n');
+    location.href = `mailto:?subject=${encodeURIComponent(`ASHWIN: please review my recovery (${resp!.day})`)}&body=${encodeURIComponent(body)}`;
+  };
   box.querySelector<HTMLButtonElement>('#qn-redo')!.onclick = () => { qn = { part, i: 0, answers: { ...answers } }; if (part === 'pre') { state.pre = null; applyPre(); } else state.post = null; renderPlan(); renderQn(); };
   const done = box.querySelector<HTMLButtonElement>('#qn-done');
   if (done) done.onclick = () => { closeQn(); if (part === 'pre') void startSet(); else say('Well done today. Rest well.', true); };
   updateStartButton();
-  if (speak) say(`${o.title} ${o.messages[0] ?? ''}`, true);
+  const spoken = blocked ? `${o.title} ${o.messages[0] ?? ''} ${steps.slice(0, 2).join(' ')}` : `${o.title} ${o.messages[0] ?? ''}`;
+  if (speak) say(spoken.replace(/(\d+)\s*[–-]\s*(\d+)/g, '$1 to $2').replace(/→/g, 'then'), true);
 }
 
 // ---------------------------------------------------------------- frame loop
