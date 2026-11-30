@@ -12,3 +12,6 @@ docs/report/
 
 # Local screenshots and scratch output (e2e-smoke writes here)
 .context/
+
+# Office lock files
+~$*
