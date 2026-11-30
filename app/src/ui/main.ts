@@ -15,7 +15,7 @@ import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
 import { Cue, CueEngine } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
 import { cardFromPlan, loadPlan, therapyOf } from '../core/plan';
-import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle } from '../core/plain';
+import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
 import { say, sayCue, setSpeech } from './speech';
@@ -150,7 +150,7 @@ function renderPlan() {
   $('exercise-step').textContent = `Exercise ${idx + 1} of ${state.card.exercises.length} · set ${Math.min((state.sets[state.exercise] ?? 0) + 1, SETS_PER_EXERCISE)} of ${SETS_PER_EXERCISE}`;
   $('exercise-title').textContent = EXERCISES[state.exercise].label;
   const tp = state.targets.find((x) => x.measure === EXERCISES[state.exercise].primary);
-  $('setup-hint').textContent = `${EXERCISES[state.exercise].setup}${tp ? ` Aim for the green outline: ${tp.stat === 'min' ? 'straighten to within' : 'about'} ${tp.value}° ${WORD[tp.measure]}.` : ''}`;
+  $('setup-hint').textContent = `${setupText(EXERCISES[state.exercise].setup, state.card.surgery)}${tp ? ` Aim for the green outline: ${tp.stat === 'min' ? 'straighten to within' : 'about'} ${tp.value}° ${WORD[tp.measure]}.` : ''}`;
 
   // Precautions and goals in plain words (safety first).
   const order = { safety: 0, progress: 1, form: 2, ask: 3 } as const;

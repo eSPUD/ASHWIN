@@ -37,6 +37,7 @@ export function buildGhost(ex: ExerciseId, lms: MpLandmark[], W: number, H: numb
     } else {
       r = 15; t = Math.max(0, Ht - r); s = Math.max(0, Kt - t); // seated/rising: hips above knees if needed
     }
+    r = Math.min(r, tv('trunk_lean') ?? 90); // e.g. keep the back upright after spine surgery
     const knee = add(A, mul({ x: f * Math.sin(s * DEG), y: -Math.cos(s * DEG) }, shank));
     const hip = add(knee, mul({ x: -f * Math.sin(t * DEG), y: -Math.cos(t * DEG) }, thigh));
     const sh = add(hip, mul({ x: f * Math.sin(r * DEG), y: -Math.cos(r * DEG) }, torso));

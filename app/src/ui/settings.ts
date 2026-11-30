@@ -1,57 +1,117 @@
-// My Therapy settings: pick the therapy, operated side and week since surgery; preview the
-// exercises the plan prescribes, each illustrated at this week's protocol-safe target, with
-// steps, precautions and reps × sets. Saved locally; the session page follows it.
+// My Therapy, in three tabs:
+//   1. Select surgery   2. Side and week (week 1 by default)   3. This week's plan
+// Tab 3 explains the recovery phase, this week's precautions and goals, and shows the
+// prescribed exercises illustrated at this week's protocol-safe targets, with reps × sets.
+// The plan is saved on this device and the session page follows it.
 import { TEMPLATES } from '../core/library';
 import { EXERCISES } from '../core/exercises';
 import { compile } from '../core/protocol';
 import { targetAngles } from '../core/target';
 import { SEED_MODEL, withCalibration, DeltaModel } from '../core/uncertainty';
-import { DEFAULT_PLAN, PLAN_KEY, PlanChoice, THERAPIES, cardFromPlan, loadPlan, therapyOf } from '../core/plan';
-import { WORD } from '../core/plain';
+import { DEFAULT_PLAN, MAX_WEEK, MIN_WEEK, PLAN_KEY, PlanChoice, THERAPIES, cardFromPlan, loadPlan, phaseOf, therapyOf } from '../core/plan';
+import { WORD, planTitle, setupText } from '../core/plain';
 import { illustrate } from './illustrate';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-let plan: PlanChoice = loadPlan() ?? { ...DEFAULT_PLAN };
-let model: DeltaModel = SEED_MODEL;
+type Tab = 'surgery' | 'sideweek' | 'details';
+const TABS: Tab[] = ['surgery', 'sideweek', 'details'];
 
-function phase(week: number) {
-  return week <= 2 ? 'Early recovery' : week <= 6 ? 'Protected phase' : week <= 12 ? 'Strengthening' : 'Return to activity';
+const saved = loadPlan();
+let plan: PlanChoice = saved ?? { ...DEFAULT_PLAN };
+let model: DeltaModel = SEED_MODEL;
+let tab: Tab = (TABS.includes(location.hash.slice(1) as Tab) ? location.hash.slice(1) : saved ? 'details' : 'surgery') as Tab;
+
+// ---------------------------------------------------------------- tabs
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function showTab(t: Tab, focus = false) {
+  const from = TABS.indexOf(tab), to = TABS.indexOf(t);
+  tab = t;
+  history.replaceState(null, '', `#${t}`);
+  for (const x of TABS) {
+    const btn = $(`tab-${x}`), panel = $(`panel-${x}`);
+    const on = x === t;
+    btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
+    btn.classList.toggle('done', TABS.indexOf(x) < TABS.indexOf(t));
+    if (on && panel.hidden && !reduceMotion) {
+      // Slide in from the side we are moving towards, so the step change is unmistakable.
+      panel.classList.remove('enter-fwd', 'enter-back');
+      void panel.offsetWidth;
+      panel.classList.add(to >= from ? 'enter-fwd' : 'enter-back');
+    }
+    panel.hidden = !on;
+    btn.querySelector('.tab-num')!.textContent = TABS.indexOf(x) < to ? '✓' : String(TABS.indexOf(x) + 1);
+  }
+  // Sliding highlight under the active tab, and a progress line through the steps.
+  $('tab-indicator').style.transform = `translateX(${to * 100}%)`;
+  $('tab-progress-fill').style.width = `${(to / TABS.length) * 100}%`;
+  if (focus) $(`tab-${t}`).focus();
+  window.scrollTo({ top: 0 });
 }
 
-function render() {
-  // 1. Therapy options
-  $('therapy-options').innerHTML = THERAPIES.map((t) => `
-    <button role="radio" aria-checked="${t.id === plan.therapy}" data-id="${t.id}" class="therapy-opt ${t.id === plan.therapy ? 'chosen' : ''}">
-      <span class="t-title">${esc(t.title)}</span><span class="t-sum">${esc(t.summary)}</span>
-      <span class="t-meta">${t.exercises.length} exercise${t.exercises.length > 1 ? 's' : ''} · ${t.setsPerExercise} sets each</span>
-    </button>`).join('');
-  $('therapy-options').querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => { plan = { ...plan, therapy: b.dataset.id! }; dirty(); }));
+document.querySelectorAll<HTMLButtonElement>('[role="tab"]').forEach((b) => {
+  b.onclick = () => showTab(b.dataset.tab as Tab);
+  b.onkeydown = (e) => {
+    const i = TABS.indexOf(tab);
+    if (e.key === 'ArrowRight') { e.preventDefault(); showTab(TABS[(i + 1) % TABS.length], true); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); showTab(TABS[(i + TABS.length - 1) % TABS.length], true); }
+  };
+});
+document.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => (b.onclick = () => showTab(b.dataset.go as Tab)));
 
-  // 2–3. Side and week
+// ---------------------------------------------------------------- render
+function render() {
+  const t = therapyOf(plan);
+  const phase = phaseOf(plan.week);
+
+  // Tab summaries
+  $('sum-surgery').textContent = t.title;
+  $('sum-sideweek').textContent = t.noSide ? `Week ${plan.week}` : `${plan.side[0].toUpperCase()}${plan.side.slice(1)} ${t.joint} · week ${plan.week}`;
+  $('sum-details').textContent = `${phase.name} · ${t.exercises.length} exercise${t.exercises.length > 1 ? 's' : ''}`;
+
+  // 1. Surgery
+  $('therapy-options').innerHTML = THERAPIES.map((x) => `
+    <button role="radio" aria-checked="${x.id === plan.therapy}" data-id="${x.id}" class="therapy-opt ${x.id === plan.therapy ? 'chosen' : ''}">
+      <span class="t-title">${esc(x.title)}</span><span class="t-sum">${esc(x.summary)}</span>
+      <span class="t-meta">${x.exercises.length} exercise${x.exercises.length > 1 ? 's' : ''} · ${x.setsPerExercise} sets each</span>
+    </button>`).join('');
+  $('therapy-options').querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => { plan = { ...plan, therapy: b.dataset.id! }; update(); }));
+
+  // 2. Side and week (no side for e.g. spine surgery)
+  $('side-picker').hidden = !!t.noSide;
+  $('side-na').hidden = !t.noSide;
+  $('side-q').textContent = t.noSide ? 'Operated side' : 'Which side was operated on?';
   document.querySelectorAll<HTMLButtonElement>('.segmented button').forEach((b) => {
     b.classList.toggle('chosen', b.dataset.side === plan.side);
     b.setAttribute('aria-checked', String(b.dataset.side === plan.side));
-    b.onclick = () => { plan = { ...plan, side: b.dataset.side as 'left' | 'right' }; dirty(); };
+    b.onclick = () => { plan = { ...plan, side: b.dataset.side as 'left' | 'right' }; update(); };
   });
   $('week-val').textContent = String(plan.week);
-  $('week-phase').textContent = phase(plan.week);
+  $('week-phase').textContent = `${phase.name} (${phase.weeks})`;
+  $<HTMLButtonElement>('week-dec').disabled = plan.week <= MIN_WEEK;
+  $<HTMLButtonElement>('week-inc').disabled = plan.week >= MAX_WEEK;
 
-  // Exercises prescribed by the plan, illustrated at this week's targets.
-  const t = therapyOf(plan);
+  // 3. This week's plan
   const card = cardFromPlan(plan, TEMPLATES);
   const tpl = TEMPLATES.get(card.template)!;
-  const allSafety = new Map<string, string>();
+  $('phase-eyebrow').textContent = `${phase.name} · ${phase.weeks}`;
+  $('week-title').textContent = `Week ${plan.week}: ${planTitle(card).title.replace(/ · week \d+$/, '')}`;
+  $('phase-desc').textContent = phase.description;
+
+  const safety = new Map<string, string>(), goals = new Map<string, string>();
   $('exercise-cards').innerHTML = card.exercises.map((e) => {
     const ex = EXERCISES[e];
     const p = compile(card, tpl, e);
     const targets = targetAngles(p, model);
     const count = p.rules.find((r) => r.type === 'count_target')?.min_reps ?? 10;
-    const safety = p.rules.filter((r) => r.severity === 'safety');
-    safety.forEach((r) => allSafety.set(r.id, r.text));
-    const goals = p.rules.filter((r) => r.severity === 'progress' && r.type === 'rom_target');
-    const tgtText = targets.map((x) => `${WORD[x.measure]} ${x.stat === 'min' ? 'to within' : 'about'} ${x.value}°`).join(', ');
+    const exSafety = p.rules.filter((r) => r.severity === 'safety');
+    const exGoals = p.rules.filter((r) => r.severity === 'progress' && r.type === 'rom_target');
+    exSafety.forEach((r) => safety.set(r.id, r.text));
+    exGoals.forEach((r) => goals.set(r.id, r.text));
+    const tgtText = targets.map((x) => (x.cap ? `${WORD[x.measure]} no more than ${x.value}°` : `${WORD[x.measure]} ${x.stat === 'min' ? 'to within' : 'about'} ${x.value}°`)).join(', ');
     return `<article class="ex-card">
       <div class="ex-ill">${illustrate(e, targets, plan.side)}</div>
       <div class="ex-body">
@@ -60,28 +120,30 @@ function render() {
         <ol class="ex-steps">${(ex.steps ?? []).map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
         <dl class="ex-facts">
           <dt>This week's target</dt><dd>${esc(tgtText || '—')}</dd>
-          ${safety.length ? `<dt>Precautions</dt><dd class="warn">${safety.map((r) => esc(r.text)).join(' ')}</dd>` : ''}
-          ${goals.length ? `<dt>Goal</dt><dd>${goals.map((r) => esc(r.text)).join(' ')}</dd>` : ''}
-          <dt>Camera</dt><dd>${esc(ex.setup)}</dd>
+          ${exSafety.length ? `<dt>Precautions</dt><dd class="warn">${exSafety.map((r) => esc(r.text)).join(' ')}</dd>` : ''}
+          ${exGoals.length ? `<dt>Goal</dt><dd>${exGoals.map((r) => esc(r.text)).join(' ')}</dd>` : ''}
+          <dt>Camera</dt><dd>${esc(setupText(ex.setup, card.surgery))}</dd>
           <dt>You'll need</dt><dd>${esc(ex.equipment ?? '—')}</dd>
         </dl>
       </div>
     </article>`;
   }).join('');
-  $('precaution-summary').innerHTML = allSafety.size
-    ? `<b>Your precautions in week ${plan.week}:</b> ${[...allSafety.values()].map(esc).join(' ')}`
+  $('precaution-summary').innerHTML = safety.size
+    ? `<b>Precautions in week ${plan.week}:</b> ${[...safety.values()].map(esc).join(' ')}`
     : `<b>Week ${plan.week}:</b> no movement precautions in this plan. Work steadily towards your goals.`;
+  $('goal-summary').innerHTML = goals.size ? `<b>Goals this week:</b> ${[...goals.values()].map(esc).join(' ')}` : '';
+  $('goal-summary').hidden = !goals.size;
 }
 
-function dirty() {
+function update() {
   render();
-  const saved = loadPlan();
-  const same = saved && saved.therapy === plan.therapy && saved.side === plan.side && saved.week === plan.week;
+  const s = loadPlan();
+  const same = s && s.therapy === plan.therapy && s.side === plan.side && s.week === plan.week;
   $('saved').textContent = same ? 'This is your current plan.' : 'Not saved yet.';
 }
 
-$('week-dec').onclick = () => { plan = { ...plan, week: Math.max(0, plan.week - 1) }; dirty(); };
-$('week-inc').onclick = () => { plan = { ...plan, week: Math.min(52, plan.week + 1) }; dirty(); };
+$('week-dec').onclick = () => { plan = { ...plan, week: Math.max(MIN_WEEK, plan.week - 1) }; update(); };
+$('week-inc').onclick = () => { plan = { ...plan, week: Math.min(MAX_WEEK, plan.week + 1) }; update(); };
 $('save').onclick = () => {
   localStorage.setItem(PLAN_KEY, JSON.stringify(plan));
   $('saved').innerHTML = 'Saved on this device. <a href="/coach.html">Start a session →</a>';
@@ -89,5 +151,6 @@ $('save').onclick = () => {
 
 (async () => {
   try { const r = await fetch('/calibration.json'); if (r.ok) model = withCalibration(await r.json()); } catch { /* seeds */ }
-  dirty();
+  update();
+  showTab(tab);
 })();

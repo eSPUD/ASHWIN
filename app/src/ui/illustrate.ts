@@ -65,13 +65,13 @@ export function illustrate(ex: ExerciseId, targets: TargetAngle[], side: 'left' 
   const ankle: P = [92, GROUND];
   if (ex === 'squat') {
     const K = tv(targets, 'knee_flexion', 90), H = tv(targets, 'hip_flexion', 85);
-    const s = 0.45 * K, t = K - s, r = Math.max(0, H - t);
+    const s = 0.45 * K, t = K - s, r = Math.min(Math.max(0, H - t), tv(targets, 'trunk_lean', 90));
     start = sideFigure(ankle, 0, 0, 0, 0);
     target = sideFigure(ankle, s, t, r, 80);
     label = `knee ${Math.round(K)}° · hip ${Math.round(H)}°`;
   } else if (ex === 'sit_to_stand') {
     const K = tv(targets, 'knee_flexion', 90), H = tv(targets, 'hip_flexion', 95);
-    const r = 15, t = Math.max(0, H - r), s = Math.max(0, K - t);
+    const r = Math.min(15, tv(targets, 'trunk_lean', 90)), t = Math.max(0, H - r), s = Math.max(0, K - t);
     start = sideFigure(ankle, 0, 0, 0, 0);
     target = sideFigure(ankle, s, t, r, 60);
     const hip = up(up(ankle, L.shank, s), L.thigh, t, -1);

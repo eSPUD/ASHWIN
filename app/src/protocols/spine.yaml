@@ -1,0 +1,43 @@
+# SYNTHETIC research template — NOT clinical advice. Lumbar spine surgery (discectomy or fusion):
+# "no bending, lifting or twisting" early on, so keep the back upright and move with the legs.
+template_id: spine
+surgery: lumbar_spine_surgery
+synthetic: true
+source_note: "Pattern follows common post-operative lumbar spine (BLT) precautions"
+rules:
+  - id: prec_trunk_bend
+    type: precaution_ceiling
+    measure: trunk_lean
+    side: both
+    limit_deg: 30
+    when: { weeks: [0, 6] }
+    text: "Keep your back straight: do not bend forward more than about 30 degrees."
+  - id: form_trunk_late
+    type: form_limit
+    measure: trunk_lean
+    side: both
+    limit_deg: 45
+    when: { weeks: [7, 52] }
+    text: "Keep your chest up; do not fold forward past about 45 degrees."
+  - id: prec_squat_depth
+    type: precaution_ceiling
+    measure: knee_flexion
+    side: both
+    limit_deg: 70
+    when: { weeks: [0, 6] }
+    exercises: [squat]
+    text: "Keep squats shallow (no more than 70 degrees of knee bend) for the first 6 weeks."
+  - id: ask_twist
+    type: not_visually_assessable
+    when: { weeks: [0, 6] }
+    text: "Did you avoid twisting your back and lifting anything heavy?"
+  - id: ask_nerve
+    type: not_visually_assessable
+    text: "Did you notice any new numbness, tingling or weakness in your legs?"
+  - id: reps_10
+    type: count_target
+    min_reps: 10
+    text: "Ten repetitions."
+  - id: ask_pain
+    type: not_visually_assessable
+    text: "Was your pain above 5 out of 10 during the set?"

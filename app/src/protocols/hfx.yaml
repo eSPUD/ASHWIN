@@ -1,0 +1,46 @@
+# SYNTHETIC research template — NOT clinical advice. Hip fracture treated with hemiarthroplasty
+# via a posterior approach: hip precautions similar to posterior THA, often kept a little longer;
+# early sit-to-stand practice and hip strength are the priorities.
+template_id: hfx
+surgery: hip_fracture_surgery
+synthetic: true
+source_note: "Pattern follows posterior-approach hip precautions (StatPearls NBK537031)"
+rules:
+  - id: prec_hip_flex_90
+    type: precaution_ceiling
+    measure: hip_flexion
+    side: operated
+    limit_deg: 90
+    when: { weeks: [0, 8] }
+    text: "Do not bend the operated hip past 90 degrees."
+  - id: prec_hip_add_midline
+    type: precaution_floor
+    measure: hip_abduction
+    side: operated
+    limit_deg: -10
+    when: { weeks: [0, 8] }
+    text: "Do not let the operated leg cross the midline."
+  - id: rom_abd
+    type: rom_target
+    measure: hip_abduction
+    side: operated
+    target_deg: 15
+    exercises: [standing_hip_abduction]
+    text: "Lift the operated leg out to the side to about 15 degrees."
+  - id: form_trunk_abd
+    type: form_limit
+    measure: trunk_lean
+    side: both
+    limit_deg: 10
+    exercises: [standing_hip_abduction]
+    text: "Keep your trunk upright; do not lean sideways to lift the leg."
+  - id: ask_balance
+    type: not_visually_assessable
+    text: "Did you feel dizzy or unsteady at any point?"
+  - id: reps_10
+    type: count_target
+    min_reps: 10
+    text: "Ten repetitions."
+  - id: ask_pain
+    type: not_visually_assessable
+    text: "Was your pain above 5 out of 10 during the set?"

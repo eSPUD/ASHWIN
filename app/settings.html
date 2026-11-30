@@ -31,33 +31,58 @@
         <a class="wordmark" href="/"><p class="expansion"><b>A</b>daptive <b>S</b>ystem for <b>H</b>ealing, <b>W</b>ellness, and <b>I</b>ntegrated <b>N</b>euro-rehabilitation</p><span class="privacy-tag"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Fully private, on-device AI assistance for healing, wellness and neuro-rehabilitation</span></a>
       </header>
       <main class="therapy-main">
-        <section class="t-band">
-          <h2>1 · Your therapy</h2>
-          <div id="therapy-options" class="therapy-options" role="radiogroup" aria-label="Therapy"></div>
+        <div class="tabs" role="tablist" aria-label="Set up your therapy">
+          <button role="tab" id="tab-surgery" aria-controls="panel-surgery" data-tab="surgery"><span class="tab-num">1</span><span class="tab-text"><b>Select surgery</b><small id="sum-surgery">—</small></span></button>
+          <button role="tab" id="tab-sideweek" aria-controls="panel-sideweek" data-tab="sideweek"><span class="tab-num">2</span><span class="tab-text"><b>Side and week</b><small id="sum-sideweek">—</small></span></button>
+          <button role="tab" id="tab-details" aria-controls="panel-details" data-tab="details"><span class="tab-num">3</span><span class="tab-text"><b>This week's plan</b><small id="sum-details">—</small></span></button>
+          <span class="tab-progress" aria-hidden="true"><span id="tab-progress-fill"></span></span>
+          <span class="tab-indicator" id="tab-indicator" aria-hidden="true"></span>
+        </div>
+
+        <section role="tabpanel" id="panel-surgery" aria-labelledby="tab-surgery" class="tab-panel">
+          <p class="panel-lede">Which operation did you have?</p>
+          <div id="therapy-options" class="therapy-options" role="radiogroup" aria-label="Surgery"></div>
+          <div class="panel-nav"><span></span><button class="primary" data-go="sideweek">Next: side and week →</button></div>
         </section>
-        <section class="t-band t-row">
-          <div>
-            <h2>2 · Operated side</h2>
-            <div class="segmented" role="radiogroup" aria-label="Operated side">
-              <button data-side="left">Left</button><button data-side="right">Right</button>
+
+        <section role="tabpanel" id="panel-sideweek" aria-labelledby="tab-sideweek" class="tab-panel" hidden>
+          <div class="sw-grid">
+            <div>
+              <p class="panel-lede" id="side-q">Which side was operated on?</p>
+              <div class="segmented" id="side-picker" role="radiogroup" aria-label="Operated side">
+                <button data-side="left">Left</button><button data-side="right">Right</button>
+              </div>
+              <p class="side-na" id="side-na" hidden>Not needed for this surgery: both sides are checked.</p>
+            </div>
+            <div>
+              <p class="panel-lede">How many weeks since your surgery?</p>
+              <div class="week-ctl"><button id="week-dec" aria-label="One week less">−</button><output id="week-val">1</output><button id="week-inc" aria-label="One week more">+</button><span class="muted" id="week-phase"></span></div>
+              <p class="muted small">Week 1 is the week of your operation. Your physiotherapist can tell you which week to use.</p>
             </div>
           </div>
-          <div class="week-box">
-            <h2>3 · Weeks since surgery</h2>
-            <div class="week-ctl"><button id="week-dec" aria-label="One week less">−</button><output id="week-val">3</output><button id="week-inc" aria-label="One week more">+</button><span class="muted" id="week-phase"></span></div>
-          </div>
-          <div class="save-box">
-            <button id="save" class="primary big">Use this plan</button>
-            <p id="saved" class="muted"></p>
-          </div>
+          <div class="panel-nav"><button data-go="surgery">← Back</button><button class="primary" data-go="details">Next: this week's plan →</button></div>
         </section>
-        <section class="t-band">
-          <div class="ex-head">
-            <h2>Recommended exercises</h2>
-            <p class="muted">Prescribed in your plan by your physiotherapist (example protocol). Grey: start position. Green: this week's target.</p>
+
+        <section role="tabpanel" id="panel-details" aria-labelledby="tab-details" class="tab-panel" hidden>
+          <div class="week-intro">
+            <div>
+              <p class="eyebrow" id="phase-eyebrow">—</p>
+              <h2 class="week-title" id="week-title">—</h2>
+              <p id="phase-desc" class="phase-desc"></p>
+            </div>
+            <div class="save-box">
+              <button id="save" class="primary big">Use this plan</button>
+              <p id="saved" class="muted"></p>
+            </div>
           </div>
           <div id="precaution-summary" class="precaution-summary"></div>
+          <div id="goal-summary" class="goal-summary"></div>
+          <div class="ex-head">
+            <h2>Exercises for this week</h2>
+            <p class="muted">Prescribed in your plan by your physiotherapist (example protocol). Grey: start position. Green: this week's target.</p>
+          </div>
           <div id="exercise-cards" class="exercise-cards"></div>
+          <div class="panel-nav"><button data-go="sideweek">← Back</button><span></span></div>
         </section>
       </main>
       <footer>Research prototype · therapy plans are synthetic examples, not clinical advice · always follow your clinician's instructions</footer>

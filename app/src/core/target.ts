@@ -15,11 +15,13 @@ export interface TargetAngle {
   /** Short patient-facing reason. */
   reason: string;
   limit?: number;
+  /** A ceiling to stay under (e.g. back bend after spine surgery) rather than a depth to reach. */
+  cap?: boolean;
 }
 
 export function targetAngles(p: CompiledProtocol, model: DeltaModel = SEED_MODEL): TargetAngle[] {
   const ex = EXERCISES[p.exercise];
-  return (ex.goals ?? []).map((g) => {
+  return (ex.goals ?? []).map((g): TargetAngle | null => {
     const rules = p.rules.filter((r) => r.measure === g.measure);
     if (g.stat === 'min') {
       const t = rules.find((r) => r.type === 'rom_target' && r.stat === 'min')?.target_deg;
@@ -28,6 +30,8 @@ export function targetAngles(p: CompiledProtocol, model: DeltaModel = SEED_MODEL
         : { measure: g.measure, stat: 'min', value: g.value, reason: 'default goal' };
     }
     const ceilings = rules.filter((r) => (r.type === 'precaution_ceiling' || r.type === 'form_limit') && r.limit_deg !== undefined);
+    // Cap goals only matter when a precaution limits that angle (e.g. no bending after back surgery).
+    if (g.cap && !ceilings.some((r) => r.type === 'precaution_ceiling')) return null;
     const base = (L: number) => (g.measure === 'knee_flexion' && L > 100 ? model.kneeDeepBase : model.base[g.measure]);
     let safeMax = Infinity, limit: number | undefined;
     for (const r of ceilings) {
@@ -42,6 +46,6 @@ export function targetAngles(p: CompiledProtocol, model: DeltaModel = SEED_MODEL
       reason = `${Math.round(limit! - safeMax)}° inside your ${limit}° limit`;
     }
     const [lo] = MEASURES[g.measure].range;
-    return { measure: g.measure, stat: 'max', value: Math.max(lo, Math.round(value)), reason, limit };
-  });
+    return { measure: g.measure, stat: 'max', value: Math.max(lo, Math.round(value)), reason, limit, ...(g.cap && { cap: true }) };
+  }).filter((x): x is TargetAngle => x !== null);
 }

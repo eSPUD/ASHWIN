@@ -10,9 +10,14 @@ const SURGERY: Record<string, string> = {
   total_hip_arthroplasty: 'Hip replacement',
   total_knee_arthroplasty: 'Knee replacement',
   rotator_cuff_repair: 'Shoulder (rotator cuff) repair',
+  hip_fracture_surgery: 'Hip fracture surgery',
+  acl_reconstruction: 'ACL reconstruction',
+  total_shoulder_arthroplasty: 'Shoulder replacement',
+  lumbar_spine_surgery: 'Lower back surgery',
 };
 const JOINT: Record<string, string> = {
   total_hip_arthroplasty: 'hip', total_knee_arthroplasty: 'knee', rotator_cuff_repair: 'shoulder',
+  hip_fracture_surgery: 'hip', acl_reconstruction: 'knee', total_shoulder_arthroplasty: 'shoulder', lumbar_spine_surgery: 'back',
 };
 
 /** e.g. "Hip replacement · right hip · week 3" and "posterior approach". */
@@ -20,7 +25,7 @@ export function planTitle(c: Card): { title: string; detail: string } {
   const surgery = SURGERY[c.surgery] ?? c.surgery.replace(/_/g, ' ');
   const joint = JOINT[c.surgery] ?? 'side';
   return {
-    title: `${surgery} · ${c.operated_side} ${joint} · week ${c.post_op_week}`,
+    title: joint === 'back' ? `${surgery} · week ${c.post_op_week}` : `${surgery} · ${c.operated_side} ${joint} · week ${c.post_op_week}`,
     detail: c.approach && c.approach !== 'n/a' ? `${c.approach[0].toUpperCase()}${c.approach.slice(1)} approach` : '',
   };
 }
@@ -108,3 +113,10 @@ export const PAIN_ADVICE: Record<PainLevel, string> = {
   moderate: "Take a longer rest before the next set, and don't push into more pain.",
   severe: "Please stop exercising for today. If the pain doesn't settle with rest, contact your care team.",
 };
+
+/** Exercise camera setup, adjusted when no side was operated on (e.g. spine surgery). */
+export function setupText(setup: string, surgery: string): string {
+  return surgery === 'lumbar_spine_surgery'
+    ? setup.replace(/,? ?operated leg (slightly in front|nearest the lens)/g, (_m, w) => (w === 'nearest the lens' ? ', either side towards the camera' : ''))
+    : setup;
+}

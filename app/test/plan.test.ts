@@ -27,3 +27,34 @@ describe('My Therapy plan', () => {
     expect(loadPlan(store({ therapy: 'tka', side: 'left', week: 99 }))).toBeNull();
   });
 });
+
+import { THERAPIES } from '../src/core/plan';
+import { planTitle } from '../src/core/plain';
+
+describe('eight surgeries', () => {
+  it('offers 8 therapies, each compiling for every prescribed exercise with a plain title', () => {
+    expect(THERAPIES).toHaveLength(8);
+    for (const t of THERAPIES) {
+      const card = cardFromPlan({ therapy: t.id, side: 'right', week: 1 }, lib.templates);
+      expect(planTitle(card).title).not.toMatch(/_/);
+      for (const e of t.exercises) expect(() => compile(card, lib.templates.get(t.template)!, e)).not.toThrow();
+    }
+  });
+  it('spine surgery: the squat guide keeps the back upright (trunk cap) and shallow', () => {
+    const card = cardFromPlan({ therapy: 'spine', side: 'right', week: 2 }, lib.templates);
+    const tg = targetAngles(compile(card, lib.templates.get('spine')!, 'squat'));
+    expect(tg.find((x) => x.measure === 'trunk_lean')).toMatchObject({ cap: true, value: 24 }); // 30 − 6.5
+    expect(tg.find((x) => x.measure === 'knee_flexion')!.value).toBe(61); // 70 − 9
+    expect(planTitle(card).title).toBe('Lower back surgery · week 2');
+  });
+  it('ACL: squat limit loosens from 60° to 90° after week 4', () => {
+    const k = (week: number) => targetAngles(compile(cardFromPlan({ therapy: 'acl', side: 'left', week }, lib.templates), lib.templates.get('acl')!, 'squat'))
+      .find((x) => x.measure === 'knee_flexion')!.value;
+    expect(k(2)).toBe(51);
+    expect(k(6)).toBe(81);
+  });
+  it('no trunk cap is shown when no trunk precaution applies', () => {
+    const card = cardFromPlan({ therapy: 'tka', side: 'left', week: 2 }, lib.templates);
+    expect(targetAngles(compile(card, lib.templates.get('tka')!, 'squat')).some((x) => x.measure === 'trunk_lean')).toBe(false);
+  });
+});

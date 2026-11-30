@@ -1,0 +1,46 @@
+# SYNTHETIC research template — NOT clinical advice. Anatomic total shoulder replacement:
+# protect the repaired front-of-shoulder tendon early (no reaching behind the back, limited
+# elevation), then build range.
+template_id: tsa
+surgery: total_shoulder_arthroplasty
+synthetic: true
+source_note: "Pattern follows common post-operative shoulder arthroplasty precautions"
+rules:
+  - id: prec_sh_abd_90
+    type: precaution_ceiling
+    measure: shoulder_abduction
+    side: operated
+    limit_deg: 90
+    when: { weeks: [0, 6] }
+    text: "Do not lift the operated arm above shoulder height (90 degrees)."
+  - id: rom_sh_abd_mid
+    type: rom_target
+    measure: shoulder_abduction
+    side: operated
+    target_deg: 60
+    when: { weeks: [3, 6] }
+    text: "Lift the operated arm out to the side to about 60 degrees."
+  - id: rom_sh_abd_late
+    type: rom_target
+    measure: shoulder_abduction
+    side: operated
+    target_deg: 120
+    when: { weeks: [7, 52] }
+    text: "Lift the operated arm out to the side to about 120 degrees."
+  - id: form_trunk_arm
+    type: form_limit
+    measure: trunk_lean
+    side: both
+    limit_deg: 10
+    text: "Keep your trunk upright; do not lean away to lift the arm."
+  - id: ask_behind_back
+    type: not_visually_assessable
+    when: { weeks: [0, 6] }
+    text: "Did you avoid reaching behind your back or pushing up with the operated arm?"
+  - id: reps_10
+    type: count_target
+    min_reps: 10
+    text: "Ten repetitions."
+  - id: ask_pain
+    type: not_visually_assessable
+    text: "Was your pain above 5 out of 10 during the set?"
