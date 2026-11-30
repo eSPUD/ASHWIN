@@ -35,221 +35,32 @@
 
     <article class="doc">
       <p class="lede">
-        ASHWIN is a <b>fully private, on-device AI assistant</b> for healing, wellness and neuro-rehabilitation. It watches a home-rehab exercise through a laptop webcam and checks it against
-        <em>your</em> surgeon's protocol: the surgery, the surgical approach and how many weeks
-        since the operation. It speaks up when a movement goes past a safety limit. When the
-        camera can't measure precisely enough to tell, it says so instead of guessing.
-        Everything runs on this Mac.
+        ASHWIN watches your home exercises through the webcam, checks each rep against your
+        surgeon's plan for this week, and coaches you out loud. Everything runs on this computer.
       </p>
 
       <section>
-        <h2>The pipeline</h2>
-        <p>
-          A deterministic rule engine owns every pass/fail decision. The pose model measures and
-          the rule engine decides. The local vision-language model (VLM) only puts the result
-          into words.
-        </p>
-        <pre class="mermaid">
-flowchart TB
-  CAM["Webcam"] --> PRIV["Face pixelated"]
-  CAM --> MP["MediaPipe Pose<br/>in the browser, GPU"]
-  MP --> KIN["Joint angles<br/>2D, side or front view"]
-  MP --> QC["View check<br/>body rotation, visibility"]
-  KIN --> D["Error band ±δ<br/>per joint, per frame"]
-  QC --> D
-  CARD["Protocol card<br/>surgery · approach · week"] --> RULES{"Rule engine<br/>+ gate"}
-  D --> RULES
-  CARD --> TGT["Target posture<br/>green guide skeleton"]
-  D --> TGT
-  RULES --> POL["Agent action<br/>clear · flag · re-measure · escalate"]
-  POL --> SPEAK["Spoken at once"]
-  POL --> VLM["Local VLM<br/>qwen3.5:4b via Ollama"]
-  PRIV --> VLM
-  VLM --> CHECK{"Validator<br/>same verdict?<br/>numbers from evidence?"}
-  CHECK -->|ok| SAY["Feedback"]
-  CHECK -->|rejected| TPL["Template sentence"]
-        </pre>
-      </section>
-
-      <section>
-        <h2>1 · The protocol card changes with time</h2>
-        <p>
-          A card holds the patient's fields. A template holds rules that switch on and off by
-          week and approach. The same squat can be <b>unsafe</b> in week 3 after a posterior hip
-          replacement and <b>on track</b> in week 8, because the 90° hip-flexion precaution has
-          expired. All cards in this prototype are synthetic.
-        </p>
+        <h2>The main workflow</h2>
         <pre class="mermaid">
 flowchart LR
-  T["THA template<br/>hip flexion ≤ 90°: weeks 0–6, posterior only<br/>no crossing midline: weeks 0–6, posterior only<br/>abduction target 15° → 25° from week 6"] --> C{"Compile for<br/>patient + exercise"}
-  P3["Card: posterior · week 3 · right"] --> C
-  C --> A3["Active: 90° flexion ceiling,<br/>midline floor, 15° target"]
-  P8["Same card, week 8"] -.-> C
-  C -.-> A8["Active: 25° target only"]
+  CAM["Webcam<br/>face pixelated"] --> POSE["Pose model<br/>joint angles ± error band"]
+  PLAN["Your plan<br/>surgery · side · week"] --> RULES{"Safety rules<br/>pass · fail · unsure"}
+  POSE --> RULES
+  RULES --> COACH["Coach<br/>live voice cues + glow"]
+  RULES --> REPORT["Session report<br/>for your care team"]
         </pre>
+        <ol class="how-steps">
+          <li><b>See.</b> MediaPipe tracks your body in the browser and measures joint angles, each with an honest error band.</li>
+          <li><b>Check.</b> Fixed rules from your plan decide every pass or fail. If the error band straddles a limit, the answer is "unsure", never a guess.</li>
+          <li><b>Coach.</b> You hear short spoken cues and see a green or red glow. A local language model only puts the result into words.</li>
+          <li><b>Report.</b> Each set is saved on this device and summarised for your doctor or physiotherapist.</li>
+        </ol>
       </section>
 
-      <section>
-        <h2>Target guide</h2>
-        <p>
-          A green outline shows the posture to aim for, drawn on the patient's own body: their limb
-          lengths, anchored at the feet (side view) or at the hip or shoulder (front view). The
-          target comes from the card. It reaches the range-of-motion target when that is safe, and
-          stays inside every precaution by the measurement band, so a rep that matches the outline
-          clears the gate. In week 3 after a posterior hip replacement, the squat target is 79°
-          hip flexion: 90° minus the ±11° band. In week 8 it returns to the normal depth. The
-          outline turns solid when the live angle is within 5° of the target.
-        </p>
-        <pre class="mermaid">
-flowchart LR
-  CARD["Active rules<br/>ceilings · ROM targets"] --> T{"Target angle"}
-  DEF["Exercise default depth"] --> T
-  D["Measurement band δ"] --> T
-  T -->|"min(target or default, limit − δ)"| G["Guide skeleton<br/>posed on the patient's<br/>limb lengths"]
-        </pre>
-      </section>
-
-      <section>
-        <h2>2 · The uncertainty gate</h2>
-        <p>
-          A webcam angle is never exact. Each measurement carries a band ±δ. The base comes from
-          error against motion capture: about ±9° for the knee and ±10° for the hip, seen from
-          the side. The band then widens when:
-        </p>
-        <ul>
-          <li>a joint is hard to see;</li>
-          <li>the body is turned away from the ideal view;</li>
-          <li>the joint is near the end of its range;</li>
-          <li>the movement is shaky.</li>
-        </ul>
-        <p>A precaution passes only if the whole band stays inside the limit.</p>
-        <pre class="mermaid">
-flowchart TD
-  M["Measured peak angle θ<br/>with band ±δ"] --> Q1{"θ − δ above<br/>the limit?"}
-  Q1 -->|yes| FAIL["FAIL<br/>confident violation"]
-  Q1 -->|no| Q2{"θ + δ at or<br/>below the limit?"}
-  Q2 -->|yes| PASS["PASS<br/>confidently inside"]
-  Q2 -->|no| UNC["UNCERTAIN<br/>band straddles the limit"]
-  V["View turned more than 30°<br/>or joint not visible"] --> UNC
-        </pre>
-      </section>
-
-      <section>
-        <h2>3 · What the coach does about it</h2>
-        <p>
-          Abstaining isn't a dead end. The δ model knows <em>why</em> it is unsure, so the agent
-          can ask for the one fix that would make the measurement usable. After two failed
-          re-takes it hands over to the physiotherapist.
-        </p>
-        <pre class="mermaid">
-flowchart TD
-  E["Gate result for<br/>the safety rules"] --> F{"Any FAIL?"}
-  F -->|yes| FLAG["FLAG<br/>'Ease off: past your limit.<br/>Tell your physio.'"]
-  F -->|no| U{"Any UNCERTAIN?"}
-  U -->|no| CLEAR["CLEAR<br/>precautions respected"]
-  U -->|yes| CAUSE{"Main cause<br/>of the wide band?"}
-  CAUSE -->|body turned| R1["RE-MEASURE<br/>'Turn side-on'"]
-  CAUSE -->|joint hidden| R2["RE-MEASURE<br/>'Step back, feet in frame'"]
-  CAUSE -->|shaky| R3["RE-MEASURE<br/>'Slow down, pause at the top'"]
-  CAUSE -->|"inherent error,<br/>or 2 re-takes used"| ESC["ESCALATE<br/>'Too close to call:<br/>check with your physio'"]
-        </pre>
-      </section>
-
-      <section>
-        <h2>Live coaching and the set dashboard</h2>
-        <p>
-          During a set the coach talks continuously but briefly. Every cue comes from the same
-          measurement and error band as the verdict, never from the VLM, which is too slow to
-          react within a movement. A safety cue interrupts anything else. Other cues wait their
-          turn, and are dropped rather than queued so speech never lags behind the body. The
-          dashboard shows the rep count (also large on the video, readable from across the room),
-          set time, tempo, best peak, and each rep's peak angle against the target and the limit.
-        </p>
-        <pre class="mermaid">
-flowchart LR
-  F["Each frame<br/>angle ± δ"] --> S{"Past a limit<br/>beyond the band?"}
-  S -->|yes| C1["'Too deep. Come back up.'<br/>interrupts"]
-  S -->|no| N{"Approaching limit?<br/>bad view? form?"}
-  N -->|yes| C2["'That's deep enough' ·<br/>'Turn side-on' · 'Chest up'"]
-  N -->|no| T{"Reached the<br/>target?"}
-  T -->|yes| C3["'Good, that's the spot.'"]
-  R["Rep completed"] --> C4["'Three.' · 'Nine. Last one.' ·<br/>'A bit deeper next time.'"]
-        </pre>
-      </section>
-
-      <section>
-        <h2>4 · One set, start to finish</h2>
-        <pre class="mermaid">
-sequenceDiagram
-  autonumber
-  actor P as Patient
-  participant B as Browser
-  participant M as MediaPipe
-  participant R as Rule engine
-  participant O as Ollama (local VLM)
-  P->>B: Start set
-  loop every frame (~50 fps)
-    B->>M: video frame
-    M-->>B: 33 landmarks + 3D world points
-    B->>B: pixelate face · angles · ±δ · count reps
-    opt a cue is due (rate-limited)
-      B-->>P: live cue: "Too deep" · "That's the spot" · "Three" · "Turn side-on"
-    end
-  end
-  B->>R: reps + compiled protocol card
-  R-->>B: verdict, evidence table, action
-  B-->>P: speaks the safety message immediately
-  B->>O: evidence + 3 pixelated keyframes
-  O-->>B: feedback JSON (~2–6 s)
-  B->>B: reject if the verdict changed or numbers were invented
-  B-->>P: shows and speaks the feedback
-        </pre>
-      </section>
-
-      <section>
-        <h2>5 · How we test it: ProtocolFlip</h2>
-        <p>
-          Each repetition from the REHAB24-6 dataset (motion-capture ground truth) is paired with
-          cards that differ in exactly one field. A system that truly reads the protocol must
-          flip its verdict when a relevant field changes, and must <em>not</em> flip when an
-          irrelevant one does.
-        </p>
-        <pre class="mermaid">
-flowchart LR
-  REP["Real repetition<br/>mocap angles = truth"] --> BASE["Base card"]
-  BASE --> FL["Flip pairs<br/>threshold · week · approach · side"]
-  BASE --> INV["Invariance pairs<br/>patient ID · rule order ·<br/>paraphrase · irrelevant rule"]
-  FL --> S1["Verdict must change"]
-  INV --> S2["Verdict must not change"]
-        </pre>
-        <table class="doc-table">
-          <thead><tr><th>Held-out subjects</th><th>Unsafe "all clear"</th><th>Accuracy when it answers</th><th>Reads the card</th></tr></thead>
-          <tbody>
-            <tr><td>ASHWIN (rules + gate)</td><td><b>0%</b></td><td><b>100%</b></td><td>yes, by construction</td></tr>
-            <tr><td>Rules without the gate</td><td>1.3%</td><td>96%</td><td>yes</td></tr>
-            <tr><td>qwen3.5:4b given the card</td><td>100%</td><td>22.5%</td><td>no: same verdict for every card</td></tr>
-          </tbody>
-        </table>
-        <p class="muted">
-          The cost is coverage: ASHWIN answered 44% of items and abstained on the rest, mostly
-          where the camera angle was poor or the true angle sat within 5–10° of a limit.
-          Measurement error against motion capture, side view: hip 6.2°, knee 5.9°. Details are
-          in docs/RESULTS.md.
-        </p>
-      </section>
-
-      <section>
-        <h2>Privacy and limits</h2>
-        <ul>
-          <li>Video, pose, VLM and speech all stay on this Mac. Nothing is uploaded.</li>
-          <li>The face is pixelated on screen and in every frame the VLM sees.</li>
-          <li>
-            The protocol cards are synthetic, and the test data comes from healthy adults. This
-            shows the system can reason about protocols, not that it is clinically valid. It is
-            not a medical device.
-          </li>
-        </ul>
-      </section>
+      <p class="muted">
+        Private by design: video, pose, AI and speech never leave this computer. Plans are research
+        examples, not medical advice.
+      </p>
     </article>
 
     <footer>Research prototype · synthetic protocol cards · not medical advice · everything runs on this Mac</footer>

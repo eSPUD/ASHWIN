@@ -215,6 +215,8 @@ nav a.active { color: var(--fg); border-bottom-color: var(--fg); }
 .doc p { margin: 0 0 16px; color: var(--soft); }
 .doc p b, .doc p em { color: var(--fg); }
 .doc ul { color: var(--soft); padding-left: 18px; margin: 0; }
+.doc ol.how-steps { color: var(--soft); padding-left: 20px; margin: 14px 0 0; display: grid; gap: 8px; line-height: 1.55; }
+.doc ol.how-steps b { color: var(--fg); }
 .doc li { margin-bottom: 6px; }
 pre.mermaid { margin: 20px 0 0; padding: 0; background: transparent; text-align: center; font-size: 0; visibility: hidden; }
 pre.mermaid[data-processed='true'] { visibility: visible; font-size: 13px; }
@@ -340,7 +342,7 @@ details[open] summary { margin-bottom: 10px; }
 @media (max-width: 900px) { .side-stats { display: none; } }
 
 /* Header shows the full name only (acronym lives in the sidebar), 4px larger than before */
-.topbar .expansion { font-size: 15px; margin: 0; color: var(--soft); letter-spacing: 0.01em; }
+.topbar .expansion { font-size: 19px; margin: 0; color: var(--soft); letter-spacing: 0.01em; }
 .topbar .expansion b { color: var(--fg); font-weight: 700; }
 
 /* ---------- My Therapy settings ---------- */
@@ -577,6 +579,7 @@ header.topbar { position: fixed; top: 0; left: 0; right: 0; height: var(--topbar
 .topbar .wordmark { grid-column: 2; }
 .theme-toggle { position: static; transform: none; justify-self: end; grid-column: 3; }
 .sidebar { top: var(--topbar-h); padding-top: 16px; }
+@media (max-width: 1180px) { .topbar .expansion { font-size: 16px; } }
 @media (max-width: 900px) {
   .topbar .expansion { font-size: 12px; }
   .top-brand span { display: none; }

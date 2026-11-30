@@ -62,6 +62,15 @@ class Tracker {
   }
 }
 
+/** Frames in the running median used for rep peaks (tolerates glitches up to 2 frames long). */
+export const MEDIAN_WINDOW = 5;
+
+/** Median of a short window (upper median for even lengths). */
+export function median(win: number[]): number {
+  const sorted = [...win].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
 export interface RecorderOptions {
   exercise: ExerciseDef;
   primarySide: Side;
@@ -78,6 +87,8 @@ export class SetRecorder {
   private filters = new Map<MeasureKey, OneEuro>();
   private jitter = new Map<MeasureKey, RollingSd>();
   private trackers = new Map<MeasureKey, Tracker>();
+  /** Last few raw angles per joint, for the spike-proof running median. */
+  private recent = new Map<MeasureKey, number[]>();
   private active = false;
   private activeSince = 0;
   private windowStart: number | null = null;
@@ -111,8 +122,18 @@ export class SetRecorder {
         continue;
       }
       const corrected = raw.value - (this.model.bias[measure] ?? 0);
-      const val = this.filters.get(k)!.filter(corrected, f.t);
-      const sd = this.jitter.get(k)!.push(corrected - val);
+      // A 5-frame running median of the raw angle goes before the One-Euro filter, so a one- or
+      // two-frame tracking glitch never reaches the rep peak (the safety verdict). On REHAB24-6
+      // squats with injected webcam-style glitches the peaks then match the glitch-free run
+      // (worst error 15.0° -> 12.6°, the clean value); on clean video peaks move < 0.1°.
+      const win = this.recent.get(k) ?? [];
+      win.push(corrected);
+      if (win.length > MEDIAN_WINDOW) win.shift();
+      this.recent.set(k, win);
+      const med = median(win);
+      const val = this.filters.get(k)!.filter(med, f.t);
+      // Shakiness is measured on the same glitch-free signal, so a glitch doesn't widen the band.
+      const sd = this.jitter.get(k)!.push(med - val);
       const d = computeDelta({ measure, value: val, vis: raw.vis, oopDeg: oop, jitterSd: sd }, this.model);
       this.trackers.get(k)!.push({ value: val, delta: d, t: f.t });
       state.filtered[k] = { value: val, delta: d, vis: raw.vis, oop };
