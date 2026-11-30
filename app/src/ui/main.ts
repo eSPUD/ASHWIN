@@ -12,18 +12,21 @@ import { Evaluation, EvidenceRow, evaluate } from '../core/rules';
 import { Decision, decide } from '../core/policy';
 import { Narration, listVisionModels, narrate, templateNarration, unload, warmUp } from '../core/narrator';
 import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
-import { Cue, CueEngine } from '../core/cues';
+import { Cue, CueEngine, limitState } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
+import { simDayKey, simNow } from '../core/clock';
+import { SetRecord, saveRecord } from '../core/report';
 import { activeExercises, cardFromPlan, currentPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
 import { PhaseEntry, RED_FLAGS, entryFor, exerciseForPhase, phaseFor, phaseLabel, rpeFor } from '../core/progression';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
-import { currentVoice, femaleVoices, onVoices, say, sayCue, setSpeech, setVoice } from './speech';
+import { currentVoice, femaleVoices, onVoices, say, sayCue, setSpeech, setVoice, speechDone } from './speech';
 import { Dashboard, RepStatus } from './dashboard';
 import { Box, FaceTracker, MultiFaceTracker, faceBox, pixelate } from './privacy';
 import { pickNearest } from '../core/select';
 import { buildGhost, drawGhost } from './ghost';
+import { Demo, mountDemo } from './demo3d';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video = $<HTMLVideoElement>('video');
@@ -80,6 +83,12 @@ const state = {
   /** Hip centre of the person being coached (normalised), for sticky tracking. */
   tracked: null as { x: number; y: number } | null,
   othersInView: 0,
+  /** Exercises already explained aloud today (key: day:card:exercise). */
+  explained: new Set<string>(),
+  lastRecord: null as SetRecord | null,
+  /** Visual feedback on the camera view: glow colour and "not in clear view" tinge. */
+  viewClear: false,
+  glowBadUntil: 0,
   otherFaces: [] as Box[],
 };
 
@@ -98,6 +107,8 @@ async function init() {
   renderRedFlags();
   populateCards();
   bindControls();
+  // A new simulated day starts a fresh set count.
+  window.addEventListener('ashwin:simclock', () => { loadSets(); renderPlan(); });
   { const ex = EXERCISES[state.exercise]; dash.reset({ measure: ex.primary, stat: 'max' }, performance.now()); dash.stop(performance.now()); }
   try {
     const cal = await fetch('/calibration.json');
@@ -122,6 +133,7 @@ async function startWebcam() {
 }
 
 function stopCamera() {
+  setFeedback('none', true);
   (video.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
   video.srcObject = null;
   video.removeAttribute('src');
@@ -140,6 +152,27 @@ function nextCoachedWeek(): number | null {
   if (!THERAPY || !MY_PLAN) return null;
   for (let w = MY_PLAN.week + 1; w <= 52; w++) if (activeExercises(THERAPY, w).length) return w;
   return null;
+}
+
+/** 3D "how to do it" demo of the current exercise at this week's target, in the right-hand panel. */
+let demo: Demo | null = null, demoKey = '';
+function syncDemo() {
+  const box = $('demo-box');
+  const show = !restWeek();
+  const k = `${state.card.card_id}:${state.exercise}:${show}`;
+  if (k !== demoKey) {
+    demoKey = k;
+    demo?.dispose(); demo = null;
+    box.hidden = !show;
+    if (show) demo = mountDemo($('ex-demo'), state.exercise, state.targets, state.card.operated_side);
+    if (show && !demo) box.hidden = true; // no WebGL: the written steps remain
+  }
+  if (show) {
+    const tp = state.targets.find((x) => x.measure === EXERCISES[state.exercise].primary);
+    $('demo-caption').textContent = `${EXERCISES[state.exercise].label}${tp ? ` · ${tp.stat === 'min' && tp.value === 0 ? 'straighten fully' : `about ${tp.value}° ${WORD[tp.measure]}`}` : ''}. Match the green outline.`;
+  }
+  // Keep the camera tracking smooth: the demo slows to 12 FPS while a set is live.
+  demo?.setFps(state.phase === 'idle' || state.phase === 'review' ? 30 : 12);
 }
 
 /** Rest weeks: hide the camera stage and say clearly why, what to do instead, and when coaching starts. */
@@ -177,7 +210,7 @@ async function initVlm() {
 }
 
 // ---------------------------------------------------------------- plan & exercises
-const setsKey = () => `ashwin:sets:${new Date().toISOString().slice(0, 10)}:${state.card.card_id}`;
+const setsKey = () => `ashwin:sets:${simDayKey()}:${state.card.card_id}`; // per simulated day
 function loadSets() { try { state.sets = JSON.parse(localStorage.getItem(setsKey()) ?? '{}'); } catch { state.sets = {}; } }
 function saveSets() { localStorage.setItem(setsKey(), JSON.stringify(state.sets)); }
 
@@ -217,6 +250,7 @@ function renderPlan() {
 
   // Exercise header.
   renderRestPanel();
+  syncDemo();
   void syncCamera();
   if (restWeek()) {
     const ph = MY_PLAN ? phaseFor(MY_PLAN.week) : null;
@@ -308,7 +342,7 @@ function bindControls() {
 
 function onMainButton() {
   if (state.phase === 'recording') { endSet('button'); return; }
-  if (state.phase === 'positioning' || state.phase === 'countdown') { state.phase = 'idle'; showStageMsg(''); updateStartButton(); return; }
+  if (state.phase === 'positioning' || state.phase === 'countdown') { speechSynthesis.cancel(); state.phase = 'idle'; showStageMsg(''); updateStartButton(); syncDemo(); return; }
   if (state.phase === 'review' && state.lastDecision) {
     if (state.lastDecision.action === 'flag') return; // the patient has been told to stop
     const done = state.sets[state.exercise] ?? 0;
@@ -324,6 +358,7 @@ function onMainButton() {
 }
 
 function updateStartButton() {
+  document.getElementById('sim-clock')?.classList.toggle('rec', state.phase === 'recording'); // ● REC on the video timestamp
   const b = $<HTMLButtonElement>('btn-start');
   b.classList.toggle('stop', state.phase === 'recording');
   b.disabled = false;
@@ -355,9 +390,20 @@ async function startSet() {
   const ex = exerciseForPhase(EXERCISES[state.exercise], entryNow(state.exercise));
   // 1. Wait, hands-free, until the patient is in position.
   state.phase = 'positioning'; updateStartButton(); resetResult();
+  syncDemo(); // demo slows down so live tracking keeps its full frame rate
   state.readySince = 0;
-  showStageMsg(`Get into position<small>${esc(ex.setup)}</small>`);
-  say(`Get into position. ${ex.setup}`, true);
+  // Before the first set of each exercise, read out what is on screen; later sets get a short prompt.
+  const firstTime = !state.explained.has(`${simDayKey()}:${state.card.card_id}:${state.exercise}`);
+  if (firstTime) {
+    state.explained.add(`${simDayKey()}:${state.card.card_id}:${state.exercise}`);
+    showStageMsg(`${esc(EXERCISES[state.exercise].label)}<small>Listen to the instructions, then get into position.</small>`);
+    say(explanation(), true);
+    await speechDone();
+    if (state.phase !== 'positioning') return; // cancelled while explaining
+  }
+  showStageMsg(`Get into position<small>${esc(setupText(ex.setup, state.card.surgery))}</small>`);
+  say(firstTime ? 'Now get into position.' : `Get into position. ${setupText(ex.setup, state.card.surgery)}`, true);
+  state.readySince = 0;
   const t0 = performance.now();
   while (state.phase === 'positioning') {
     const now = performance.now();
@@ -399,7 +445,7 @@ async function startSet() {
   const lim = p.rules.find((r) => r.severity === 'safety' && r.measure === ex.primary && r.limit_deg !== undefined)?.limit_deg;
   dash.reset({ minReps: countRule?.min_reps, measure: ex.primary, stat: tp?.stat ?? 'max', target: tp?.value, limit: lim }, performance.now());
   state.setStartedAt = state.lastRepAt = performance.now();
-  state.phase = 'recording'; updateStartButton();
+  state.phase = 'recording'; updateStartButton(); syncDemo();
   say('Go.', true);
 }
 
@@ -421,6 +467,9 @@ async function endSet(_why: string) {
   if (d.action !== 'clear') say(d.instruction, true);
   renderResult(p, ev, d, null);
   renderTech(p, ev, d, null);
+  // Saved on this device for the session report the moment the set ends (never uploaded).
+  state.lastRecord = reps.length ? setRecord(p, ev, d, reps, '') : null;
+  if (state.lastRecord) saveRecord(state.lastRecord);
   renderFlip();
 
   let narration: Narration;
@@ -437,11 +486,53 @@ async function endSet(_why: string) {
   if (d.questions.length) say(/pain/i.test(d.questions.join(' ')) ? 'How much pain did you have during this set?' : d.questions[0]);
 
   state.log.push({
-    t: new Date().toISOString(), card: state.card, exercise: state.exercise, pose: `${pose.variant}/${pose.delegate}`,
+    t: simNow().toISOString(), card: state.card, exercise: state.exercise, pose: `${pose.variant}/${pose.delegate}`,
     delta_model: state.deltaModel.source, reps: reps.map(summarizeRep), evaluation: ev, decision: d,
     narration: { ...narration, raw: undefined }, vlm: state.vlmModel, checkins: {},
   });
+  // Add the worded feedback to the saved record once it arrives.
+  if (state.lastRecord) { state.lastRecord.feedback = narration.feedback; saveRecord(state.lastRecord); }
   $('log-count').textContent = `${state.log.length} set(s) saved on this Mac`;
+}
+
+/** The on-screen instructions, as the coach reads them before the first set of an exercise. */
+function explanation(): string {
+  const ex = EXERCISES[state.exercise];
+  const en = entryNow(state.exercise);
+  const tp = state.targets.find((x) => x.measure === ex.primary);
+  const dose = doseNow();
+  const parts = [
+    `Next exercise: ${ex.label.replace(/ \(.*\)$/, '')}.`,
+    en ? `This week: ${en.text}` : '',
+    dose ? `Do ${dose.reps} repetitions${dose.note ? `, ${dose.note}` : ''}.` : '',
+    ex.cue ? `Tip: ${ex.cue}` : '',
+    setupText(ex.setup, state.card.surgery),
+    tp ? `Aim for the green outline: ${tp.stat === 'min' && tp.value === 0 ? 'straighten your knee fully' : `about ${tp.value} degrees of ${WORD[tp.measure]}`}.` : '',
+  ];
+  // Speech-friendly: "°" → "degrees", "–" → "to", "lb" → "pounds", quotes dropped.
+  return parts.filter(Boolean).join(' ')
+    .replace(/(\d+)°?\s*–\s*(\d+)°/g, '$1 to $2 degrees').replace(/(\d+)°/g, '$1 degrees').replace(/(\d)\s*–\s*(\d)/g, '$1 to $2').replace(/\blb\b/g, 'pounds').replace(/(\d+)\s*s\b/g, '$1 second').replace(/["“”]/g, '');
+}
+
+/** Compact record of one set for the session report. */
+function setRecord(p: CompiledProtocol, ev: Evaluation, d: Decision, reps: RepSummary[], feedback: string): SetRecord {
+  const ex = EXERCISES[state.exercise];
+  const tp = state.targets.find((t) => t.measure === ex.primary);
+  const stat = tp?.stat ?? 'max';
+  const k = key(ex.primary, MEASURES[ex.primary].axial ? 'left' : state.card.operated_side);
+  const peaks = reps.map((r) => { const e = r.extremes[k]; const sm = stat === 'min' ? e?.min : e?.max; return { value: sm && Number.isFinite(sm.value) ? Math.round(sm.value * 10) / 10 : NaN, delta: Math.round((sm?.delta.delta ?? 0) * 10) / 10 }; });
+  const lim = p.rules.find((r) => r.severity === 'safety' && r.measure === ex.primary && r.limit_deg !== undefined)?.limit_deg;
+  const t = planTitle(state.card);
+  const now = simNow();
+  return {
+    id: `${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`, t: now.toISOString(), day: simDayKey(now),
+    plan: { id: state.card.card_id, title: t.title, detail: t.detail, surgery: state.card.surgery, week: state.card.post_op_week, phase: MY_PLAN && state.card === MY_CARD ? phaseFor(MY_PLAN.week).name : undefined, mine: state.card === MY_CARD },
+    exercise: state.exercise, exerciseLabel: ex.label, measure: WORD[ex.primary], stat, reps: reps.length,
+    repsGoal: p.rules.find((r) => r.type === 'count_target')?.min_reps, setsGoal: setsGoal(),
+    peaks, target: tp?.value, limit: lim, verdict: ev.overall, action: d.action, instruction: d.instruction,
+    flags: ev.rows.filter((r) => r.status !== 'pass' && r.status !== 'ask' && r.type !== 'count_target').map((r) => ({ text: r.text, status: r.status, measured: r.measured_deg, limit: r.limit_deg, severity: r.severity })),
+    feedback, checkins: {},
+  };
 }
 
 function worstRep(ev: Evaluation, reps: RepSummary[]): number {
@@ -514,6 +605,7 @@ function loop() {
   if (!lms || !world) {
     chip('chip-view', 'view: no person', 'bad');
     setPosition('Step into view', 'bad');
+    setFeedback('none', false);
     state.lastLandmarks = null; state.readySince = 0;
     if (recording() && now - state.lastRepAt > IDLE_END_S * 1000) endSet('idle');
     return;
@@ -542,6 +634,10 @@ function loop() {
   if (recording() && state.recorder) {
     const fs = state.recorder.push({ t: now / 1000, measures, yawDeg: yaw });
     if (cues && recording()) speak(cues.frame(fs));
+    // Red at once when a limit is crossed; back to green only after a short steady moment.
+    const ls = limitState(fs, compiled().rules, side);
+    if (ls === 'bad') state.glowBadUntil = now + 400;
+    setFeedback(now < state.glowBadUntil ? 'bad' : ls === 'none' ? 'none' : 'good', state.viewClear);
     dash.tick(now);
     labels = ex.tracked.map((m) => {
       const f = fs.filtered[key(m, MEASURES[m].axial ? 'left' : side)];
@@ -557,6 +653,7 @@ function loop() {
       return r ? { measure: m, side, value: r.value, delta: 0, color: 'rgba(255,255,255,0.7)' } : null;
     }).filter((x): x is AngleLabel => !!x);
     if (prim) updateGauge(ex.primary, prim.value);
+    setFeedback(state.viewClear ? 'good' : 'none', state.viewClear);
   }
   if ($<HTMLInputElement>('guide').checked) {
     const g = buildGhost(state.exercise, lms, W, H, side, state.targets);
@@ -567,7 +664,16 @@ function loop() {
   drawSkeleton(ctx, lms, W, H, side, labels);
 }
 
+/** Green/red glow around the camera view, red tinge when the patient is not in clear view. */
+function setFeedback(glow: 'good' | 'bad' | 'none', clearView: boolean) {
+  const w = document.querySelector<HTMLElement>('.video-wrap')!;
+  w.classList.toggle('glow-good', glow === 'good' && clearView);
+  w.classList.toggle('glow-bad', glow === 'bad');
+  w.classList.toggle('unclear', !clearView);
+}
+
 function setPosition(text: string, tone: 'ok' | 'warn' | 'bad') {
+  state.viewClear = tone === 'ok';
   if (state.othersInView > 0) text += ` · ignoring ${state.othersInView} other ${state.othersInView === 1 ? 'person' : 'people'}`;
   const el = $('position');
   if (el.textContent !== text) el.textContent = text;
@@ -644,6 +750,7 @@ function answerCheckin(box: HTMLDivElement, b: HTMLButtonElement) {
   say(advice, true);
   const last = state.log.at(-1) as { checkins: Record<string, string> } | undefined;
   if (last) last.checkins[box.dataset.rule!] = v;
+  if (state.lastRecord) { state.lastRecord.checkins[box.dataset.rule!] = v; saveRecord(state.lastRecord); }
   if (isPain && v === 'severe') {
     const btn = $<HTMLButtonElement>('btn-start');
     btn.disabled = true;

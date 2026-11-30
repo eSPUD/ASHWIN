@@ -11,6 +11,11 @@ import { SEED_MODEL, withCalibration, DeltaModel } from '../core/uncertainty';
 import { DEFAULT_PLAN, MAX_WEEK, MIN_WEEK, PLAN_KEY, PlanChoice, THERAPIES, cardFromPlan, currentPlan, loadPlan, phaseOf, rememberForSession, therapyOf } from '../core/plan';
 import { WORD, planTitle, setupText } from '../core/plain';
 import { illustrate } from './illustrate';
+import { Demo, mountDemo } from './demo3d';
+
+// 3D exercise demos in the cards; disposed before every re-render (one WebGL context each).
+let demos: Demo[] = [];
+const demoTargets = new Map<string, ReturnType<typeof targetAngles>>();
 import { CLINICAL_NOTE, CLINICAL_RULES, DOSAGE, EXIT_CRITERIA, KEY_PRECAUTIONS, PHASES, RED_FLAGS, doseFor, doseLabel, entryFor, phaseLabel, rpeFor } from '../core/progression';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -117,6 +122,8 @@ function render() {
   $('phase-desc').textContent = phase.description;
 
   const safety = new Map<string, string>(), goals = new Map<string, string>();
+  demos.forEach((d) => d.dispose()); demos = [];
+  demoTargets.clear();
   $('exercise-cards').innerHTML = t.exercises.map((e) => {
     const ex = EXERCISES[e];
     const entry = entryFor(t.id, e, plan.week);
@@ -133,6 +140,7 @@ function render() {
     }
     const p = compile(card, tpl, e);
     const targets = targetAngles(p, model);
+    demoTargets.set(e, targets);
     const d = doseFor(t.id, e, plan.week);
     const curPhase = PHASES.findIndex((ph) => plan.week <= ph.to) === -1 ? PHASES.length - 1 : PHASES.findIndex((ph) => plan.week <= ph.to);
     const prog = PHASES.map((ph, i) => {
@@ -147,7 +155,7 @@ function render() {
     exGoals.forEach((r) => goals.set(r.id, r.text));
     const tgtText = targets.map((x) => (x.cap ? `${WORD[x.measure]} no more than ${x.value}°` : x.stat === 'min' && x.value === 0 ? 'full straightening (0°)' : `${WORD[x.measure]} ${x.stat === 'min' ? 'to within' : 'about'} ${x.value}°`)).join(', ');
     return `<article class="ex-card">
-      <div class="ex-ill">${illustrate(e, targets, plan.side)}</div>
+      <div class="ex-ill" data-demo="${e}">${illustrate(e, targets, plan.side)}</div>
       <div class="ex-body">
         <div class="ex-top"><h3>${esc(ex.label)}</h3><span class="dose">${d.sets} sets × ${d.reps} reps</span></div>
         ${entry ? `<p class="this-week"><b>This week:</b> ${esc(entry.text)}</p>` : ''}
@@ -170,6 +178,12 @@ function render() {
   $('key-precautions').innerHTML = `<b>Key precautions for ${esc(t.title.toLowerCase())}:</b> ${esc(KEY_PRECAUTIONS[t.id] ?? '')}`;
   $('clinical-note').textContent = CLINICAL_NOTE;
   $('precaution-summary').hidden = !safety.size;
+  // Animate each coached exercise in 3D at this week's target; the 2D drawing stays as fallback.
+  document.querySelectorAll<HTMLElement>('.ex-ill[data-demo]').forEach((el) => {
+    const ex = el.dataset.demo as keyof typeof EXERCISES;
+    const d = mountDemo(el, ex, demoTargets.get(ex) ?? [], plan.side);
+    if (d) { demos.push(d); el.classList.add('has-demo'); }
+  });
   $('precaution-summary').innerHTML = safety.size
     ? `<b>Precautions in week ${plan.week}:</b> ${[...safety.values()].map(esc).join(' ')}`
     : `<b>Week ${plan.week}:</b> no movement precautions in this plan. Work steadily towards your goals.`;

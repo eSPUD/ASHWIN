@@ -35,8 +35,9 @@ await page.selectOption('#card', card);
 await page.click(`#exercise-list button[data-ex="${exercise}"]`);
 await page.waitForFunction(() => /AI: .*\(local\)|offline/.test(document.getElementById('chip-vlm')?.textContent ?? ''), null, { timeout: 90000 });
 console.log('chips:', await page.$$eval('.chip', (els) => els.map((e) => e.textContent).join(' | ')));
-await page.click('#btn-start'); // waits until in position, then counts down
-await page.waitForTimeout(5000 + seconds * 1000);
+await page.click('#btn-start'); // explains the exercise, waits until in position, then counts down
+await page.waitForFunction(() => document.querySelector('#btn-start')?.textContent?.includes('Stop'), null, { timeout: 120000 });
+await page.waitForTimeout(seconds * 1000);
 await page.screenshot({ path: join(shots, 'ashwin-live.png') });
 if ((await page.textContent('#btn-start'))?.includes('Stop')) await page.click('#btn-start');
 await page.waitForFunction(() => !document.querySelector('.coach-words')?.textContent?.includes('writing feedback'), null, { timeout: 60000 }).catch(() => {});

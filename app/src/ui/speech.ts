@@ -37,14 +37,22 @@ if (typeof speechSynthesis !== 'undefined') {
 }
 export let speechEnabled = true;
 export const setSpeech = (on: boolean) => { speechEnabled = on; if (!on) speechSynthesis.cancel(); };
+/** Slow, very clear coaching pace (1.0 is normal speed). */
+export const VOICE_RATE = 0.8;
+
 export function say(text: string, interrupt = false) {
   if (!speechEnabled || !text || typeof speechSynthesis === 'undefined') return;
   if (interrupt) speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  if (voice) u.voice = voice;
-  u.rate = 0.95; // calm, clear coaching pace
-  u.pitch = 1.0;
-  speechSynthesis.speak(u);
+  // One utterance per sentence gives a natural pause between sentences, which is easier to follow.
+  const sentences = text.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) ?? [text];
+  for (const sentence of sentences) {
+    const u = new SpeechSynthesisUtterance(sentence);
+    if (voice) u.voice = voice;
+    u.rate = VOICE_RATE;
+    u.pitch = 1.0;
+    u.volume = 1.0;
+    speechSynthesis.speak(u);
+  }
 }
 
 /**
@@ -56,4 +64,18 @@ export function sayCue(text: string, interrupt: boolean, queueIfBusy = false): b
   if (!interrupt && !queueIfBusy && speechSynthesis.speaking) return false;
   say(text, interrupt);
   return true;
+}
+
+/** Resolves when the coach has finished speaking (or after `maxMs`, or if speech is off). */
+export function speechDone(maxMs = 45000): Promise<void> {
+  return new Promise((resolve) => {
+    if (!speechEnabled || typeof speechSynthesis === 'undefined') return resolve();
+    const t0 = performance.now();
+    const tick = () => {
+      if (!speechSynthesis.speaking && !speechSynthesis.pending) return resolve();
+      if (performance.now() - t0 > maxMs) return resolve();
+      setTimeout(tick, 150);
+    };
+    setTimeout(tick, 300); // let the utterance start
+  });
 }

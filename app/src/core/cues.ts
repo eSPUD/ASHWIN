@@ -154,3 +154,22 @@ export class CueEngine {
     return { id, text, priority: PRIORITY[id], interrupt: false };
   }
 }
+
+/**
+ * Glow state for visual feedback, using the same ± band as the gate and the spoken cues:
+ * 'bad' when any precaution, floor or form limit is crossed beyond the measurement error,
+ * 'good' when the patient is tracked and inside every limit, 'none' when nothing is measured.
+ */
+export function limitState(fs: FrameState, rules: ActiveRule[], side: Side): 'good' | 'bad' | 'none' {
+  let measured = false;
+  for (const r of rules) {
+    if (!r.measure || r.limit_deg === undefined) continue;
+    if (r.type !== 'precaution_ceiling' && r.type !== 'precaution_floor' && r.type !== 'form_limit') continue;
+    const f = fs.filtered[key(r.measure, MEASURES[r.measure].axial ? 'left' : side)];
+    if (!f || f.delta.hardAbstain) continue;
+    measured = true;
+    const lo = f.value - f.delta.delta, hi = f.value + f.delta.delta;
+    if (r.type === 'precaution_floor' ? hi < r.limit_deg : lo > r.limit_deg) return 'bad';
+  }
+  return measured || Object.keys(fs.filtered).length ? 'good' : 'none';
+}

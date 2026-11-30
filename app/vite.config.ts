@@ -14,6 +14,7 @@ export default defineConfig({
         coach: resolve(__dirname, 'coach.html'),
         how: resolve(__dirname, 'how.html'),
         settings: resolve(__dirname, 'settings.html'),
+        report: resolve(__dirname, 'report.html'),
       },
     },
   },

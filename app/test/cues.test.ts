@@ -65,3 +65,14 @@ describe('wrong-way detection', () => {
     expect(e.frame(mk(1.2))?.text).toBe('Turn around so your right leg is nearest the camera.');
   });
 });
+
+import { limitState } from '../src/core/cues';
+
+describe('glow feedback', () => {
+  it('red when a precaution is clearly crossed, green inside the limits, none without a person', () => {
+    expect(limitState(frame(0, 110), p.rules, 'right')).toBe('bad'); // hip 110 − 11 > 90
+    expect(limitState(frame(0, 60), p.rules, 'right')).toBe('good');
+    expect(limitState(frame(0, 85), p.rules, 'right')).toBe('good'); // close but not clearly past: no red
+    expect(limitState({ t: 0, repActive: false, primaryValue: NaN, filtered: {} }, p.rules, 'right')).toBe('none');
+  });
+});

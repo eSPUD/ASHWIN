@@ -6,6 +6,7 @@
 // mosaic, and the laptop screen mirrors the tracked skeleton. Renders at a steady 30 FPS, pauses
 // when off-screen, holds a still pose for reduced motion, and falls back to a 2D drawing.
 import * as THREE from 'three';
+import { Body, armBody, legBody, squatBody, v3 } from './mannequin';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -21,67 +22,8 @@ function cssColor(name: string, dflt: string) {
 }
 
 type V = THREE.Vector3;
-const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const D = Math.PI / 180;
-const L = { shank: 0.44, thigh: 0.44, torso: 0.52, neck: 0.1, upper: 0.29, fore: 0.27, hipW: 0.1, shW: 0.17 };
 const GOOD = new THREE.Color(0x22c55e), BAD = new THREE.Color(0xef4444);
 const FPS = 30;
-
-interface Body {
-  toeL: V; ankleL: V; kneeL: V; hipL: V; toeR: V; ankleR: V; kneeR: V; hipR: V;
-  shL: V; elL: V; wrL: V; shR: V; elR: V; wrR: V; neck: V; head: V; pelvis: V; chest: V;
-}
-
-/** Sagittal squat (figure faces +x, towards the laptop) with knee bend K. */
-function squatBody(K: number): Body {
-  const s = 0.45 * K * D, t = 0.55 * K * D, r = Math.max(0, Math.min(0.95 * K, 85) * D - t) * 0.9;
-  const leg = (z: number) => {
-    const ankle = v3(0, 0.06, z);
-    const knee = ankle.clone().add(v3(Math.sin(s), Math.cos(s), 0).multiplyScalar(L.shank));
-    const hip = knee.clone().add(v3(-Math.sin(t), Math.cos(t), 0).multiplyScalar(L.thigh));
-    return { toe: ankle.clone().add(v3(0.17, -0.03, 0)), ankle, knee, hip };
-  };
-  const l = leg(-L.hipW), rr = leg(L.hipW);
-  const pelvis = l.hip.clone().add(rr.hip).multiplyScalar(0.5);
-  const dir = v3(Math.sin(r), Math.cos(r), 0);
-  const chest = pelvis.clone().add(dir.clone().multiplyScalar(L.torso));
-  const neck = chest.clone().add(dir.clone().multiplyScalar(L.neck));
-  const head = neck.clone().add(dir.clone().multiplyScalar(0.13));
-  const armA = (60 + 0.35 * K) * D; // arms rise forward for balance as the squat deepens
-  const arm = (z: number) => {
-    const sh = chest.clone().setZ(z);
-    const el = sh.clone().add(v3(Math.sin(armA), -Math.cos(armA), 0).multiplyScalar(L.upper));
-    const wr = el.clone().add(v3(Math.sin(armA + 0.15), -Math.cos(armA + 0.15), 0).multiplyScalar(L.fore));
-    return { sh, el, wr };
-  };
-  const al = arm(-L.shW), ar = arm(L.shW);
-  return { toeL: l.toe, ankleL: l.ankle, kneeL: l.knee, hipL: l.hip, toeR: rr.toe, ankleR: rr.ankle, kneeR: rr.knee, hipR: rr.hip,
-    shL: al.sh, elL: al.el, wrL: al.wr, shR: ar.sh, elR: ar.el, wrR: ar.wr, neck, head, pelvis, chest };
-}
-
-const hangArm = (sh: V, z: number): [V, V] => [sh.clone().add(v3(0.02, -L.upper, z)), sh.clone().add(v3(0.04, -L.upper - L.fore, z * 1.5))];
-
-/** Standing; the right arm raised out to the side by A degrees (frontal plane = z). */
-function armBody(A: number): Body {
-  const b = squatBody(3);
-  const dir = v3(0, -Math.cos(A * D), Math.sin(A * D));
-  b.elR = b.shR.clone().add(dir.clone().multiplyScalar(L.upper));
-  b.wrR = b.elR.clone().add(dir.clone().multiplyScalar(L.fore));
-  [b.elL, b.wrL] = hangArm(b.shL, -0.03);
-  return b;
-}
-
-/** Standing; the right leg lifted out to the side by B degrees. */
-function legBody(B: number): Body {
-  const b = squatBody(3);
-  const dir = v3(0, -Math.cos(B * D), Math.sin(B * D));
-  b.kneeR = b.hipR.clone().add(dir.clone().multiplyScalar(L.thigh));
-  b.ankleR = b.kneeR.clone().add(dir.clone().multiplyScalar(L.shank));
-  b.toeR = b.ankleR.clone().add(v3(0.17, -0.02, 0));
-  [b.elL, b.wrL] = hangArm(b.shL, -0.03);
-  [b.elR, b.wrR] = hangArm(b.shR, 0.03);
-  return b;
-}
 
 interface Exercise {
   name: string; target: number; limit: number; wrongTo: number; rest: number;
