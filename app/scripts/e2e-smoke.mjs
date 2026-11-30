@@ -58,8 +58,13 @@ async function answerQuestionnaire(name) {
 await answerQuestionnaire('pre');
 await page.click('#qn-done'); // "Start exercises": explains the exercise, waits until in position, then counts down
 await page.waitForFunction(() => document.querySelector('#btn-start')?.textContent?.includes('Stop'), null, { timeout: 120000 });
-await page.waitForTimeout(seconds * 1000);
-await page.screenshot({ path: join(shots, 'ashwin-live.png') });
+// --burst N [--every ms]: also save N screenshots, one every 1.5 s by default, during the set (for picking a figure frame).
+const burst = Number(arg('burst', '0'));
+const name = arg('name', 'ashwin');
+const every = Number(arg('every', '1500')); // ms between burst screenshots
+for (let i = 0; i < burst; i++) { await page.waitForTimeout(every); await page.screenshot({ path: join(shots, `${name}-burst-${i}.png`) }); }
+await page.waitForTimeout(Math.max(0, seconds * 1000 - burst * every));
+await page.screenshot({ path: join(shots, `${name}-live.png`) });
 if ((await page.textContent('#btn-start'))?.includes('Stop')) await page.click('#btn-start');
 await page.waitForFunction(() => !document.querySelector('.coach-words')?.textContent?.includes('writing feedback'), null, { timeout: 60000 }).catch(() => {});
 await page.waitForTimeout(500);
