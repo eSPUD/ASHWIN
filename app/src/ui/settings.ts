@@ -23,7 +23,7 @@ function phase(week: number) {
 function render() {
   // 1. Therapy options
   $('therapy-options').innerHTML = THERAPIES.map((t) => `
-    <button role="radio" aria-checked="${t.id === plan.therapy}" data-id="${t.id}" class="therapy ${t.id === plan.therapy ? 'chosen' : ''}">
+    <button role="radio" aria-checked="${t.id === plan.therapy}" data-id="${t.id}" class="therapy-opt ${t.id === plan.therapy ? 'chosen' : ''}">
       <span class="t-title">${esc(t.title)}</span><span class="t-sum">${esc(t.summary)}</span>
       <span class="t-meta">${t.exercises.length} exercise${t.exercises.length > 1 ? 's' : ''} · ${t.setsPerExercise} sets each</span>
     </button>`).join('');
