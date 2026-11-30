@@ -6,9 +6,9 @@ Regenerated on 30 Nov 2026 with the current code by `app/eval/run-all.sh`. The r
 - **Measurement:** MediaPipe Pose Landmarker `full` run in Python on the dataset videos. Each rep then passes through the app's own TypeScript recorder (running median, One-Euro filter, error bands), using the dataset's rep boundaries.
 - **Local model:** `qwen3.5:4b` in Ollama on an Apple M2 Pro with 16 GB.
 
-![App after a set](results/screenshot-result.png)
+![A live set](results/screenshots/session-squat-p3.png)
 
-*A REHAB24-6 squat clip is fed to Chrome as a fake webcam. The screenshots in [`results/`](results/) show an earlier version of the UI; the participant's face is pixelated.*
+*A REHAB24-6 squat clip fed to Chrome as a simulated webcam (participant 3, face pixelated): the knee bends past the 90° limit, so the view glows red and the coach says "Too deep. Come back up." More in [`results/screenshots/`](results/screenshots/); the end-to-end log is [`results/e2e_smoke_2026-11-30.txt`](results/e2e_smoke_2026-11-30.txt).*
 
 ## 1. Can a laptop webcam measure the angles? (MediaPipe vs mocap, peak angle per rep)
 

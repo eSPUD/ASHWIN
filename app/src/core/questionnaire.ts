@@ -262,5 +262,7 @@ export function findResponse(part: Part, day: string, planId: string, s?: Store)
 
 /** "C, D" → the chosen options' labels, for reports. */
 export function answerText(q: Question, ids: string[] = []): string {
-  return ids.map((id) => q.options.find((o) => o.id === id)).filter((o): o is QOption => !!o).map((o) => `${o.label}${o.detail ? ` ${o.detail}` : ''}`).join('; ') || '—';
+  const strip = (t: string) => t.replace(/\.$/, '');
+  return ids.map((id) => q.options.find((o) => o.id === id)).filter((o): o is QOption => !!o)
+    .map((o) => (o.detail ? `${o.label}: ${strip(o.detail)}` : strip(o.label))).join('; ') || '—';
 }
