@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ASHWIN · private on-device AI for healing, wellness and neuro-rehabilitation</title>
+    <link rel="stylesheet" href="/src/ui/styles.css" />
+  </head>
+  <body class="shell landing">
+    <aside class="sidebar">
+      <a class="side-brand" href="/" aria-label="ASHWIN home">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" class="logo-bg"/><circle cx="16" cy="7.5" r="2.4" class="logo-fg"/><path d="M5.5 13h21M16 11v8.5M16 19.5l6.5 0.5 0.5 6.5M16 19.5l-8.5 7" class="logo-line"/></svg>
+        <span>ASHWIN</span>
+      </a>
+      <nav class="side-nav">
+        <a href="/" class="active"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+        <a href="/coach.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 7v6l-3 7M12 13l3 7M7 10h10"/></svg>Start Session</a>
+        <a href="/how.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>How it works</a>
+      </nav>
+      <ul class="side-stats">
+        <li><b>100%</b>on-device AI: no cloud, no account</li>
+        <li><b>0%</b>unsafe "all clear" messages in motion-capture tests</li>
+        <li><b>~6°</b>hip and knee angle error, seen side-on</li>
+        <li><b>~50</b>frames per second on a MacBook GPU</li>
+      </ul>
+      <div class="side-foot"><b><span class="dot"></span>Fully private</b>All AI runs on this computer. No cloud, no account, no uploads.</div>
+    </aside>
+    <div class="page">
+      <header class="topbar">
+        <a class="wordmark" href="/"><h1>ASHWIN</h1><p class="expansion"><b>A</b>daptive <b>S</b>ystem for <b>H</b>ealing, <b>W</b>ellness, and <b>I</b>ntegrated <b>N</b>euro-rehabilitation</p><span class="privacy-tag"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Fully private, on-device AI assistance for healing, wellness and neuro-rehabilitation</span></a>
+      </header>
+      <div class="wrap">
+        <section class="band hero">
+          <div>
+            <p class="eyebrow">Private AI assistance for recovery at home</p>
+            <h2 class="headline">Guided home physiotherapy after surgery, with an AI coach that never leaves your computer.</h2>
+            <p class="sub">ASHWIN watches your exercises through your laptop camera, checks each movement against your recovery plan, and talks you through every set. The camera, body tracking, AI model and voice all run on your own machine.</p>
+            <ul class="privacy-points">
+              <li>Video never leaves your computer</li>
+              <li>Your face is pixelated, even for the AI</li>
+              <li>No cloud, no account, works offline</li>
+              <li>Session history stays on your device</li>
+            </ul>
+            <div class="cta">
+              <a class="button primary" href="/coach.html">Start a session</a>
+              <a class="button" href="/how.html">How it works</a>
+            </div>
+          </div>
+          <figure class="hero-shot">
+            <img src="/demo.png" alt="A squat seen side-on, with the person's skeleton, a green target outline and a pixelated face" />
+            <figcaption>Live view: your skeleton (blue), the safe target pose (green), face pixelated.</figcaption>
+          </figure>
+        </section>
+
+        <section class="band steps">
+          <h2>How it works</h2>
+          <ol>
+            <li><h3><span class="num">1</span>Choose your plan</h3><p>Your surgery, operated side and week since surgery. ASHWIN loads this week's limits, like "don't bend the hip past 90°".</p></li>
+            <li><h3><span class="num">2</span>Get into position</h3><p>Stand 2–3 m from the laptop. A green outline on your own body shows the safe pose. The set starts when you're in place.</p></li>
+            <li><h3><span class="num">3</span>Move and listen</h3><p>Joint angles are measured live. Reps are counted aloud, with cues like "Good, that's the spot" or "Too deep, come back up".</p></li>
+            <li><h3><span class="num">4</span>Get a clear answer</h3><p><i>On track</i>, <i>needs work</i>, <i>too close to call</i> or <i>unsafe</i>, then a quick pain check and the next step, or "check with your physio".</p></li>
+          </ol>
+        </section>
+
+        <section class="band why">
+          <h2>Why ASHWIN</h2>
+          <div class="why-grid">
+            <div class="priv"><h3>Private by design</h3><p>All AI (pose tracking and the vision-language model) runs locally. Nothing is uploaded, so recovery data stays yours.</p></div>
+            <div><h3>Follows your recovery</h3><p>Rules change with your surgery, surgical approach and week. A squat that's unsafe in week 3 after a hip replacement can be fine in week 8.</p></div>
+            <div><h3>Honest when unsure</h3><p>If a movement is too close to a limit for the camera to judge, it won't say "all clear". It asks you to adjust, or to check with your physio.</p></div>
+          </div>
+        </section>
+      </div>
+      <footer>Research prototype · plans shown are synthetic examples · not medical advice · always follow your clinician's instructions</footer>
+    </div>
+  </body>
+</html>

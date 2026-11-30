@@ -1,0 +1,10 @@
+card_id: tha_posterior_wk8_right
+synthetic: true
+patient_id: synth_0412
+template: tha
+surgery: total_hip_arthroplasty
+approach: posterior
+operated_side: right
+post_op_week: 8
+exercises: [sit_to_stand, squat, standing_hip_abduction]
+notes: "Week flip of tha_posterior_wk3_right: precautions expired, progress targets raised."

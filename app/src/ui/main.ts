@@ -1,0 +1,585 @@
+// ASHWIN (Adaptive System for Healing, Wellness, and Integrated Neuro-rehabilitation): exercise
+// session page. Patient-facing flow: plan → today's exercises → hands-free set (waits until the
+// patient is in position, ends by itself) → plain-language result, pain check-in, next step.
+// Pipeline: webcam → MediaPipe → kinematics → SetRecorder (±δ) → rule engine + gate → policy
+// (spoken at once) → local VLM narration (validated) → UI / TTS / local log.
+import { CARDS, TEMPLATES } from '../core/library';
+import { EXERCISES, ExerciseId } from '../core/exercises';
+import { MEASURES, MeasureId, bodyYawDeg, computeMeasures, key, outOfPlaneDeg, skeletonFromMediaPipe2D, skeletonFromMediaPipeWorld, MpLandmark } from '../core/kinematics';
+import { Card, CompiledProtocol, compile } from '../core/protocol';
+import { RepSummary, SetRecorder } from '../core/recorder';
+import { Evaluation, EvidenceRow, evaluate } from '../core/rules';
+import { Decision, decide } from '../core/policy';
+import { Narration, listVisionModels, narrate, templateNarration, unload, warmUp } from '../core/narrator';
+import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
+import { Cue, CueEngine } from '../core/cues';
+import { TargetAngle, targetAngles } from '../core/target';
+import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle } from '../core/plain';
+import { Pose, PoseVariant } from './pose';
+import { AngleLabel, drawSkeleton } from './draw';
+import { say, sayCue, setSpeech } from './speech';
+import { Dashboard, RepStatus } from './dashboard';
+import { FaceTracker, faceBox, pixelate } from './privacy';
+import { buildGhost, drawGhost } from './ghost';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const video = $<HTMLVideoElement>('video');
+const canvas = $<HTMLCanvasElement>('overlay');
+const ctx = canvas.getContext('2d')!;
+
+/** Sets per exercise in a session (a typical home-programme dose; configurable later per card). */
+const SETS_PER_EXERCISE = 3;
+/** Seconds without a new rep before a set ends by itself. */
+const IDLE_END_S = 12;
+/** Longest wait for the patient to get into position before starting anyway. */
+const POSITION_TIMEOUT_S = 20;
+
+type Phase = 'idle' | 'positioning' | 'countdown' | 'recording' | 'review';
+
+const state = {
+  card: CARDS[0] as Card,
+  exercise: CARDS[0].exercises[0] as ExerciseId,
+  phase: 'idle' as Phase,
+  recorder: null as SetRecorder | null,
+  remeasures: 0,
+  vlmModel: '',
+  deltaModel: SEED_MODEL as DeltaModel,
+  lastReps: [] as RepSummary[],
+  keyframes: new Map<number, { raw: string; overlay: string }>(),
+  startFrame: '' as string,
+  lastLandmarks: null as null | { lms: MpLandmark[] },
+  log: [] as unknown[],
+  targets: [] as TargetAngle[],
+  sets: {} as Record<string, number>,
+  readySince: 0,
+  lastRepAt: 0,
+  setStartedAt: 0,
+  lastDecision: null as Decision | null,
+};
+
+const pose = new Pose();
+const dash = new Dashboard();
+let cues: CueEngine | null = null;
+const faces = new FaceTracker();
+const privacyOn = () => $<HTMLInputElement>('pixelate').checked;
+const liveCuesOn = () => $<HTMLInputElement>('live-cues').checked;
+const recording = () => state.phase === 'recording';
+
+// ---------------------------------------------------------------- setup
+async function init() {
+  loadSets();
+  populateCards();
+  bindControls();
+  { const ex = EXERCISES[state.exercise]; dash.reset({ measure: ex.primary, stat: 'max' }, performance.now()); dash.stop(performance.now()); }
+  try {
+    const cal = await fetch('/calibration.json');
+    if (cal.ok) { state.deltaModel = withCalibration(await cal.json()); renderPlan(); }
+  } catch { /* literature seeds */ }
+  await loadPose('full');
+  await startWebcam().catch((e) => { console.warn('webcam unavailable', e); $('setup-hint').textContent = 'Camera unavailable: allow camera access, or choose Settings → Camera → Video file.'; });
+  initVlm();
+  requestAnimationFrame(loop);
+}
+
+async function loadPose(v: PoseVariant) {
+  chip('chip-pose', `pose: loading ${v}…`);
+  await pose.load(v);
+  chip('chip-pose', `pose: ${v} · ${pose.delegate}`, pose.delegate === 'GPU' ? 'ok' : 'warn');
+}
+
+async function startWebcam() {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+  video.srcObject = stream; video.loop = false;
+  await video.play();
+}
+
+async function initVlm() {
+  const sel = $<HTMLSelectElement>('vlm-model');
+  try {
+    const models = await listVisionModels();
+    if (!models.length) throw new Error('no vision models');
+    sel.innerHTML = models.map((m) => `<option>${m}</option>`).join('');
+    state.vlmModel = models.find((m) => m.startsWith('qwen3.5')) ?? models[0];
+    sel.value = state.vlmModel;
+    chip('chip-vlm', `AI: warming ${state.vlmModel}…`, 'warn');
+    await warmUp({ model: state.vlmModel });
+    chip('chip-vlm', `AI: ${state.vlmModel} (local)`, 'ok');
+  } catch (e) {
+    chip('chip-vlm', 'AI: offline (standard wording)', 'bad');
+    console.warn('Ollama unavailable', e);
+  }
+}
+
+// ---------------------------------------------------------------- plan & exercises
+const setsKey = () => `ashwin:sets:${new Date().toISOString().slice(0, 10)}:${state.card.card_id}`;
+function loadSets() { try { state.sets = JSON.parse(localStorage.getItem(setsKey()) ?? '{}'); } catch { state.sets = {}; } }
+function saveSets() { localStorage.setItem(setsKey(), JSON.stringify(state.sets)); }
+
+function populateCards() {
+  const sel = $<HTMLSelectElement>('card');
+  sel.innerHTML = CARDS.map((c) => { const t = planTitle(c); return `<option value="${c.card_id}">${esc(t.title)}${t.detail ? ` (${esc(t.detail.toLowerCase())})` : ''}</option>`; }).join('');
+  sel.value = state.card.card_id;
+  if (!state.card.exercises.includes(state.exercise)) state.exercise = state.card.exercises[0];
+  renderPlan();
+}
+
+const compiled = (c: Card = state.card, ex: ExerciseId = state.exercise): CompiledProtocol => compile(c, TEMPLATES.get(c.template)!, ex);
+
+function renderPlan() {
+  const p = compiled();
+  state.targets = targetAngles(p, state.deltaModel);
+  const t = planTitle(state.card);
+  $('plan-title').textContent = t.title;
+  $('plan-detail').textContent = [t.detail, 'Plan set by your physiotherapist (example)'].filter(Boolean).join(' · ');
+
+  // Today's exercises.
+  $('exercise-list').innerHTML = state.card.exercises.map((e) => {
+    const done = state.sets[e] ?? 0;
+    const status = done >= SETS_PER_EXERCISE ? '<span class="done">✓ Done</span>' : `<span>${done} of ${SETS_PER_EXERCISE} sets</span>`;
+    return `<li><button data-ex="${e}" class="${e === state.exercise ? 'active' : ''}"><span class="ex-name">${esc(EXERCISES[e].label)}</span>${status}</button></li>`;
+  }).join('');
+  $('exercise-list').querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => selectExercise(b.dataset.ex as ExerciseId)));
+
+  // Exercise header.
+  const idx = state.card.exercises.indexOf(state.exercise);
+  $('exercise-step').textContent = `Exercise ${idx + 1} of ${state.card.exercises.length} · set ${Math.min((state.sets[state.exercise] ?? 0) + 1, SETS_PER_EXERCISE)} of ${SETS_PER_EXERCISE}`;
+  $('exercise-title').textContent = EXERCISES[state.exercise].label;
+  const tp = state.targets.find((x) => x.measure === EXERCISES[state.exercise].primary);
+  $('setup-hint').textContent = `${EXERCISES[state.exercise].setup}${tp ? ` Aim for the green outline: ${tp.stat === 'min' ? 'straighten to within' : 'about'} ${tp.value}° ${WORD[tp.measure]}.` : ''}`;
+
+  // Precautions and goals in plain words (safety first).
+  const order = { safety: 0, progress: 1, form: 2, ask: 3 } as const;
+  const rules = [...p.rules].filter((r) => r.type !== 'count_target').sort((a, b) => order[a.severity] - order[b.severity]);
+  const icon = (s: string) => (s === 'safety' ? '<i class="ic warn">!</i>' : s === 'ask' ? '<i class="ic ask">?</i>' : '<i class="ic goal">◎</i>');
+  const count = p.rules.find((r) => r.type === 'count_target');
+  $('precautions').innerHTML = rules.map((r) => `<li class="sev-${r.severity}">${icon(r.severity)}<span>${esc(r.text)}</span></li>`).join('')
+    + (count ? `<li class="sev-progress"><i class="ic goal">◎</i><span>${count.min_reps} repetitions per set, ${SETS_PER_EXERCISE} sets.</span></li>` : '');
+  updateStartButton();
+}
+
+function selectExercise(e: ExerciseId) {
+  if (state.phase !== 'idle' && state.phase !== 'review') return;
+  state.exercise = e; state.remeasures = 0; state.lastReps = []; state.lastDecision = null;
+  state.phase = 'idle';
+  renderPlan();
+  resetResult();
+  const ex = EXERCISES[e];
+  dash.reset({ measure: ex.primary, stat: 'max' }, performance.now()); dash.stop(performance.now());
+}
+
+function bindControls() {
+  $<HTMLSelectElement>('card').onchange = (e) => {
+    state.card = CARDS.find((c) => c.card_id === (e.target as HTMLSelectElement).value)!;
+    loadSets();
+    state.exercise = state.card.exercises[0];
+    state.remeasures = 0;
+    renderPlan();
+    if (state.lastReps.length) renderFlip();
+  };
+  $<HTMLSelectElement>('pose-variant').onchange = (e) => loadPose((e.target as HTMLSelectElement).value as PoseVariant);
+  $<HTMLSelectElement>('vlm-model').onchange = async (e) => {
+    const next = (e.target as HTMLSelectElement).value;
+    const prev = state.vlmModel;
+    state.vlmModel = next;
+    chip('chip-vlm', `AI: switching to ${next}…`, 'warn');
+    if (prev && prev !== next) await unload(prev).catch(() => {}); // never keep two VLMs resident on 16 GB
+    await warmUp({ model: next }).then(() => chip('chip-vlm', `AI: ${next} (local)`, 'ok')).catch(() => chip('chip-vlm', 'AI: offline', 'bad'));
+  };
+  $<HTMLInputElement>('tts').onchange = (e) => setSpeech((e.target as HTMLInputElement).checked);
+  $<HTMLSelectElement>('source').onchange = (e) => {
+    if ((e.target as HTMLSelectElement).value === 'file') $<HTMLInputElement>('file').click();
+    else { video.src = ''; startWebcam(); }
+  };
+  $<HTMLInputElement>('file').onchange = (e) => {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (!f) return;
+    (video.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
+    video.srcObject = null; video.src = URL.createObjectURL(f); video.loop = true; video.play();
+  };
+  $('btn-start').onclick = onMainButton;
+  $('btn-export').onclick = exportLog;
+  // Hands-free friendly: Space starts / stops a set from across the room (e.g. with a remote).
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || (e.target as HTMLElement).closest('input, select, textarea, button, summary')) return;
+    e.preventDefault();
+    onMainButton();
+  });
+}
+
+function onMainButton() {
+  if (state.phase === 'recording') { endSet('button'); return; }
+  if (state.phase === 'positioning' || state.phase === 'countdown') { state.phase = 'idle'; showStageMsg(''); updateStartButton(); return; }
+  if (state.phase === 'review' && state.lastDecision) {
+    if (state.lastDecision.action === 'flag') return; // the patient has been told to stop
+    const done = state.sets[state.exercise] ?? 0;
+    if (state.lastDecision.action !== 'remeasure' && done >= SETS_PER_EXERCISE) {
+      const i = state.card.exercises.indexOf(state.exercise);
+      const next = state.card.exercises.slice(i + 1).find((e) => (state.sets[e] ?? 0) < SETS_PER_EXERCISE);
+      if (next) { selectExercise(next); return; }
+      say('That is everything for today. Well done.', true);
+      return;
+    }
+  }
+  startSet();
+}
+
+function updateStartButton() {
+  const b = $<HTMLButtonElement>('btn-start');
+  b.classList.toggle('stop', state.phase === 'recording');
+  b.disabled = false;
+  if (state.phase === 'recording') b.textContent = 'Stop set';
+  else if (state.phase === 'positioning' || state.phase === 'countdown') b.textContent = 'Cancel';
+  else if (state.phase === 'review' && state.lastDecision) {
+    const done = state.sets[state.exercise] ?? 0;
+    const i = state.card.exercises.indexOf(state.exercise);
+    const hasNext = state.card.exercises.slice(i + 1).some((e) => (state.sets[e] ?? 0) < SETS_PER_EXERCISE);
+    b.textContent = nextStepLabel(state.lastDecision.action, done, SETS_PER_EXERCISE, hasNext);
+    b.disabled = state.lastDecision.action === 'flag';
+  } else {
+    const done = state.sets[state.exercise] ?? 0;
+    b.textContent = done >= SETS_PER_EXERCISE ? 'Do an extra set' : `Start set ${done + 1} of ${SETS_PER_EXERCISE}`;
+  }
+}
+
+// ---------------------------------------------------------------- set lifecycle
+function showStageMsg(html: string) {
+  const el = $('stage-msg');
+  el.innerHTML = html;
+  el.classList.toggle('hidden', !html);
+}
+
+async function startSet() {
+  const ex = EXERCISES[state.exercise];
+  // 1. Wait, hands-free, until the patient is in position.
+  state.phase = 'positioning'; updateStartButton(); resetResult();
+  state.readySince = 0;
+  showStageMsg(`Get into position<small>${esc(ex.setup)}</small>`);
+  say(`Get into position. ${ex.setup}`, true);
+  const t0 = performance.now();
+  while (state.phase === 'positioning') {
+    const now = performance.now();
+    if (state.readySince && now - state.readySince > 1500) break;
+    if (now - t0 > POSITION_TIMEOUT_S * 1000) break;
+    await sleep(100);
+  }
+  if (state.phase !== 'positioning') return; // cancelled
+  // 2. Countdown.
+  state.phase = 'countdown'; showStageMsg('');
+  const cd = $('countdown');
+  cd.classList.remove('hidden');
+  for (const n of [3, 2, 1]) {
+    if (state.phase !== 'countdown') { cd.classList.add('hidden'); return; }
+    cd.textContent = String(n); say(['', 'One', 'Two', 'Three'][n], true); await sleep(850);
+  }
+  cd.classList.add('hidden');
+  if (state.phase !== 'countdown') return;
+  // 3. Record.
+  state.keyframes.clear();
+  state.startFrame = snapshot(false);
+  const p = compiled();
+  const countRule = p.rules.find((r) => r.type === 'count_target');
+  state.recorder = new SetRecorder({
+    exercise: ex,
+    primarySide: state.card.operated_side,
+    deltaModel: state.deltaModel,
+    onRep: (rep) => {
+      const n = rep.index + 1;
+      state.lastRepAt = performance.now();
+      dash.addRep(repPoint(p, rep, n), performance.now());
+      if (cues) speak(cues.rep(n, rep, rep.tEnd), true);
+      if (countRule?.min_reps && n >= countRule.min_reps) endSet('target reached');
+    },
+    onNewPeak: (repIdx) => state.keyframes.set(repIdx, { raw: snapshot(false), overlay: snapshot(true) }),
+  });
+  cues = new CueEngine({ exercise: ex, rules: p.rules, targets: state.targets, side: state.card.operated_side, minReps: countRule?.min_reps });
+  const tp = state.targets.find((t) => t.measure === ex.primary);
+  const lim = p.rules.find((r) => r.severity === 'safety' && r.measure === ex.primary && r.limit_deg !== undefined)?.limit_deg;
+  dash.reset({ minReps: countRule?.min_reps, measure: ex.primary, stat: tp?.stat ?? 'max', target: tp?.value, limit: lim }, performance.now());
+  state.setStartedAt = state.lastRepAt = performance.now();
+  state.phase = 'recording'; updateStartButton();
+  say('Go.', true);
+}
+
+async function endSet(_why: string) {
+  if (!recording() || !state.recorder) return;
+  state.phase = 'review';
+  dash.stop(performance.now());
+  const reps = state.recorder.reps;
+  state.lastReps = reps;
+  const p = compiled();
+  const ev = evaluate(p, reps);
+  const d = decide(ev, state.exercise, state.remeasures);
+  state.lastDecision = d;
+  state.remeasures = d.action === 'remeasure' ? state.remeasures + 1 : 0;
+  if (d.action !== 'remeasure' && reps.length) { state.sets[state.exercise] = (state.sets[state.exercise] ?? 0) + 1; saveSets(); }
+  renderPlan();
+
+  // The deterministic safety message goes out first; worded feedback follows when ready.
+  if (d.action !== 'clear') say(d.instruction, true);
+  renderResult(p, ev, d, null);
+  renderTech(p, ev, d, null);
+  renderFlip();
+
+  let narration: Narration;
+  if ($<HTMLInputElement>('narrate').checked && state.vlmModel) {
+    const kf = state.keyframes.get(worstRep(ev, reps));
+    const images = [state.startFrame, kf?.raw, kf?.overlay].filter((x): x is string => !!x);
+    narration = await narrate({ model: state.vlmModel }, p, ev, d, images);
+  } else {
+    narration = templateNarration(ev, d, state.vlmModel ? 'narration off' : 'no local VLM');
+  }
+  renderResult(p, ev, d, narration);
+  renderTech(p, ev, d, narration);
+  if (d.action === 'clear' || narration.source === 'vlm') say(narration.feedback);
+  if (d.questions.length) say(/pain/i.test(d.questions.join(' ')) ? 'How much pain did you have during this set?' : d.questions[0]);
+
+  state.log.push({
+    t: new Date().toISOString(), card: state.card, exercise: state.exercise, pose: `${pose.variant}/${pose.delegate}`,
+    delta_model: state.deltaModel.source, reps: reps.map(summarizeRep), evaluation: ev, decision: d,
+    narration: { ...narration, raw: undefined }, vlm: state.vlmModel, checkins: {},
+  });
+  $('log-count').textContent = `${state.log.length} set(s) saved on this Mac`;
+}
+
+function worstRep(ev: Evaluation, reps: RepSummary[]): number {
+  const bad = ev.rows.find((r) => r.severity === 'safety' && (r.status === 'fail' || r.status === 'uncertain'));
+  return bad?.worst_rep ?? Math.max(0, reps.length - 1);
+}
+
+function summarizeRep(r: RepSummary) {
+  const ex: Record<string, unknown> = {};
+  for (const [k, e] of Object.entries(r.extremes)) {
+    if (!e) continue;
+    ex[k] = { max: round(e.max.value), min: round(e.min.value), delta_at_max: round(e.max.delta.delta), hard_frac: round(e.nHard / Math.max(1, e.n), 2) };
+  }
+  return { index: r.index, t: [round(r.tStart, 2), round(r.tEnd, 2)], extremes: ex };
+}
+
+/** Speak a live cue (if enabled) and caption it on the HUD and dashboard. */
+function speak(c: Cue | null, queueIfBusy = false) {
+  if (!c || !liveCuesOn()) return;
+  if (sayCue(c.text, c.interrupt, queueIfBusy)) dash.setCue(c.text);
+}
+
+/** One bar of the dashboard chart: the rep's peak on the primary measure and its gate status. */
+function repPoint(p: CompiledProtocol, rep: RepSummary, n: number) {
+  const ex = EXERCISES[state.exercise];
+  const tp = state.targets.find((t) => t.measure === ex.primary);
+  const e = rep.extremes[key(ex.primary, MEASURES[ex.primary].axial ? 'left' : state.card.operated_side)];
+  const s = tp?.stat === 'min' ? e?.min : e?.max;
+  const rows = evaluate(p, [rep]).rows.filter((r) => r.severity === 'safety');
+  const status: RepStatus = !rows.length ? 'none' : rows.some((r) => r.status === 'fail') ? 'fail'
+    : rows.some((r) => r.status === 'uncertain' || r.status === 'not_measured') ? 'uncertain' : 'pass';
+  const peak = s && Number.isFinite(s.value) ? s.value : 0;
+  const reached = !!tp && (tp.stat === 'min' ? peak <= tp.value + 5 : peak >= tp.value - 5);
+  return { n, peak, delta: s?.delta.delta ?? 0, status, seconds: (rep.tEnd * 1000 - state.setStartedAt) / 1000, reachedTarget: reached };
+}
+
+// ---------------------------------------------------------------- frame loop
+let frames = 0, fpsT0 = performance.now();
+function loop() {
+  requestAnimationFrame(loop);
+  if (video.readyState < 2 || !video.videoWidth) return;
+  const W = video.videoWidth, H = video.videoHeight;
+  if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
+  const res = pose.detect(video);
+  frames++;
+  const now = performance.now();
+  if (now - fpsT0 > 1000) { chip('chip-fps', `${Math.round((frames * 1000) / (now - fpsT0))} fps`, frames >= 15 ? 'ok' : 'warn'); frames = 0; fpsT0 = now; }
+  ctx.clearRect(0, 0, W, H);
+  const lms = res?.landmarks?.[0];
+  const world = res?.worldLandmarks?.[0];
+  // Identity protection: mosaic the head before anything else is drawn.
+  if (lms) faces.update(faceBox(lms, W, H), now);
+  const fb = privacyOn() ? faces.current(now) : null;
+  if (fb) pixelate(ctx, video, fb);
+  const ex = EXERCISES[state.exercise];
+  if (!lms || !world) {
+    chip('chip-view', 'view: no person', 'bad');
+    setPosition('Step into view', 'bad');
+    state.lastLandmarks = null; state.readySince = 0;
+    if (recording() && now - state.lastRepAt > IDLE_END_S * 1000) endSet('idle');
+    return;
+  }
+  state.lastLandmarks = { lms };
+
+  const sk = skeletonFromMediaPipe2D(lms, W, H);
+  const yaw = bodyYawDeg(skeletonFromMediaPipeWorld(world, lms));
+  const measures = computeMeasures(sk);
+  const side = state.card.operated_side;
+  const oop = Math.abs(outOfPlaneDeg(ex.primary, yaw, ex.view));
+  chip('chip-view', `view: ${ex.view} needed · off by ${Math.round(oop)}°`, oop <= 15 ? 'ok' : oop <= 30 ? 'warn' : 'bad');
+
+  // Friendly position indicator; it also gates the hands-free start.
+  const prim = measures[key(ex.primary, MEASURES[ex.primary].axial ? 'left' : side)];
+  const other = measures[key(ex.primary, side === 'left' ? 'right' : 'left')];
+  let ready = false;
+  if (!prim || prim.vis < 0.5) {
+    if (ex.view === 'side' && other && other.vis >= 0.7) setPosition(`Turn around: ${side} side towards the camera`, 'warn');
+    else setPosition('Step back so your whole body is in view', 'warn');
+  } else if (oop > 25) setPosition(ex.view === 'side' ? 'Turn side-on to the camera' : 'Face the camera', 'warn');
+  else { setPosition('Good position', 'ok'); ready = true; }
+  if (ready) { if (!state.readySince) state.readySince = now; } else state.readySince = 0;
+
+  let labels: AngleLabel[] = [];
+  if (recording() && state.recorder) {
+    const fs = state.recorder.push({ t: now / 1000, measures, yawDeg: yaw });
+    if (cues && recording()) speak(cues.frame(fs));
+    dash.tick(now);
+    labels = ex.tracked.map((m) => {
+      const f = fs.filtered[key(m, MEASURES[m].axial ? 'left' : side)];
+      return f ? { measure: m, side, value: f.value, delta: f.delta.delta, color: f.delta.hardAbstain ? '#fbbf24' : '#ffffff' } : null;
+    }).filter((x): x is AngleLabel => !!x);
+    const pf = fs.filtered[key(ex.primary, MEASURES[ex.primary].axial ? 'left' : side)];
+    if (pf) updateGauge(ex.primary, pf.value);
+    const n = state.recorder.reps.length;
+    if (recording() && now - state.lastRepAt > (n ? IDLE_END_S : IDLE_END_S * 2.5) * 1000) endSet('idle');
+  } else {
+    labels = ex.tracked.map((m) => {
+      const r = measures[key(m, MEASURES[m].axial ? 'left' : side)];
+      return r ? { measure: m, side, value: r.value, delta: 0, color: 'rgba(255,255,255,0.7)' } : null;
+    }).filter((x): x is AngleLabel => !!x);
+    if (prim) updateGauge(ex.primary, prim.value);
+  }
+  if ($<HTMLInputElement>('guide').checked) {
+    const g = buildGhost(state.exercise, lms, W, H, side, state.targets);
+    const tp = state.targets.find((t) => t.measure === ex.primary);
+    const matched = !!tp && prim !== undefined && Math.abs(prim.value - tp.value) <= 5;
+    if (g) drawGhost(ctx, g, W, matched);
+  }
+  drawSkeleton(ctx, lms, W, H, side, labels);
+}
+
+function setPosition(text: string, tone: 'ok' | 'warn' | 'bad') {
+  const el = $('position');
+  if (el.textContent !== text) el.textContent = text;
+  el.className = `position ${tone}`;
+}
+
+function updateGauge(m: MeasureId, value: number) {
+  const pct = (x: number) => `${Math.max(0, Math.min(100, (x / 180) * 100))}%`;
+  const w = WORD[m];
+  $('gauge-label').textContent = `${w[0].toUpperCase()}${w.slice(1)}: ${Math.round(value)}°`;
+  $('gauge-val').style.left = pct(value);
+  $('gauge-band').style.width = '0';
+  const lim = compiled().rules.find((r) => r.severity === 'safety' && r.measure === m && r.limit_deg !== undefined);
+  const el = $('gauge-limit');
+  if (lim) { el.classList.remove('hidden'); el.style.left = pct(lim.limit_deg!); el.title = `your limit: ${lim.limit_deg}°`; } else el.classList.add('hidden');
+  const tgt = state.targets.find((t) => t.measure === m);
+  const te = $('gauge-target');
+  if (tgt) { te.classList.remove('hidden'); te.style.left = pct(tgt.value); te.title = `your target: ${tgt.value}°`; } else te.classList.add('hidden');
+}
+
+/** JPEG keyframe (≤ 512 px wide) of the current video frame, optionally with the overlay. */
+function snapshot(withOverlay: boolean): string {
+  if (!video.videoWidth) return '';
+  const w = Math.min(512, video.videoWidth), h = Math.round((w * video.videoHeight) / video.videoWidth);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d')!;
+  x.drawImage(video, 0, 0, w, h);
+  // Keyframes for the VLM are pixelated too, so no identifiable face is ever stored or sent.
+  const fb = privacyOn() ? faces.current(performance.now()) : null;
+  if (fb) pixelate(x, video, fb, w / video.videoWidth);
+  if (withOverlay && state.lastLandmarks) drawSkeleton(x, state.lastLandmarks.lms, w, h, state.card.operated_side);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+
+// ---------------------------------------------------------------- rendering (patient)
+function resetResult() {
+  const el = $('result');
+  el.className = 'result empty';
+  el.textContent = 'Your feedback will appear here after each set.';
+}
+
+function renderResult(p: CompiledProtocol, ev: Evaluation, d: Decision, n: Narration | null) {
+  const el = $('result');
+  el.className = 'result';
+  const h = HEADLINE[ev.overall];
+  const mark = { ok: '✓', bad: '✕', unsure: '?', info: '•' } as const;
+  const items = checklist(ev, p).map((c) => `<li class="m-${c.mark}"><i>${mark[c.mark]}</i><span>${esc(c.text)}</span></li>`).join('');
+  const asks = ev.rows.filter((r) => r.status === 'ask');
+  const checkins = asks.map((r) => /pain/i.test(r.text)
+    ? `<div class="checkin" data-rule="${r.rule_id}" data-kind="pain"><p>How much pain did you have during this set?</p>
+        <div class="choices"><button data-v="none">None or mild <small>0–3</small></button><button data-v="moderate">Moderate <small>4–5</small></button><button data-v="severe">Severe <small>6–10</small></button></div><p class="advice"></p></div>`
+    : `<div class="checkin" data-rule="${r.rule_id}" data-kind="yesno"><p>${esc(r.text)}</p>
+        <div class="choices"><button data-v="yes">Yes</button><button data-v="no">No</button><button data-v="unsure">Not sure</button></div><p class="advice"></p></div>`).join('');
+  el.innerHTML = `
+    <div class="headline-box tone-${h.tone}"><p class="verdict-title">${h.title}</p>
+      ${d.action !== 'clear' ? `<p class="instruction">${esc(d.instruction)}</p>` : ''}</div>
+    <ul class="checklist">${items}</ul>
+    <div class="coach-words">${n ? esc(n.feedback) : '<span class="muted">Your coach is writing feedback…</span>'}</div>
+    ${checkins}`;
+  el.querySelectorAll<HTMLDivElement>('.checkin').forEach((box) => {
+    box.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => answerCheckin(box, b)));
+  });
+  updateStartButton();
+}
+
+function answerCheckin(box: HTMLDivElement, b: HTMLButtonElement) {
+  box.querySelectorAll('button').forEach((x) => x.classList.toggle('chosen', x === b));
+  const v = b.dataset.v!;
+  const isPain = box.dataset.kind === 'pain';
+  const advice = isPain ? PAIN_ADVICE[v as PainLevel]
+    : v === 'yes' ? 'Thank you.' : 'Please take extra care with that, and mention it to your physiotherapist.';
+  box.querySelector('.advice')!.textContent = advice;
+  say(advice, true);
+  const last = state.log.at(-1) as { checkins: Record<string, string> } | undefined;
+  if (last) last.checkins[box.dataset.rule!] = v;
+  if (isPain && v === 'severe') {
+    const btn = $<HTMLButtonElement>('btn-start');
+    btn.disabled = true;
+    btn.textContent = 'Rest for today';
+  }
+}
+
+// ---------------------------------------------------------------- rendering (physio)
+function renderTech(p: CompiledProtocol, ev: Evaluation, d: Decision, n: Narration | null) {
+  const rows = ev.rows.map((r) => `<tr>
+      <td title="${esc(r.text)}">${esc(r.rule_id)}</td>
+      <td>${r.count !== undefined ? `${r.count} reps` : r.measured_deg !== undefined ? `${Math.round(r.measured_deg)}°` : '–'}</td>
+      <td>${limitText(p, r)}</td>
+      <td>${r.delta_deg !== undefined ? `±${Math.round(r.delta_deg)}°` : ''}</td>
+      <td class="s-${r.status}">${r.status}${r.cause ? ` (${r.cause})` : ''}</td></tr>`).join('');
+  $('tech').innerHTML = `
+    <p>Verdict <b>${ev.overall}</b> · action <b>${d.action}</b> · ${ev.reps} reps · card ${esc(p.card.card_id)} · error model: ${state.deltaModel.source}</p>
+    <table><thead><tr><th>rule</th><th>measured</th><th>limit</th><th>±δ</th><th>status</th></tr></thead><tbody>${rows}</tbody></table>
+    ${n ? `<p class="src">${n.source === 'vlm' ? `Feedback worded by ${esc(state.vlmModel)} in ${Math.round(n.latency_ms ?? 0)} ms` : `Standard wording${n.rejected_reason ? ` (AI output rejected: ${esc(n.rejected_reason)})` : ''}`}${n.visual_flags.length ? ` · visual flags: ${n.visual_flags.join(', ')}` : ''}${n.escalate ? ' · escalation recommended' : ''}</p>` : ''}`;
+}
+
+function limitText(p: CompiledProtocol, r: EvidenceRow): string {
+  if (r.min_reps !== undefined) return `≥ ${r.min_reps}`;
+  if (r.limit_deg === undefined) return '';
+  const rule = p.rules.find((x) => x.id === r.rule_id);
+  const atLeast = r.type === 'precaution_floor' || (r.type === 'rom_target' && rule?.stat !== 'min');
+  return `${atLeast ? '≥' : '≤'} ${r.limit_deg}°`;
+}
+
+/** The same measured reps, re-judged under every other plan (ProtocolFlip, for the physio). */
+function renderFlip() {
+  const el = $('flip');
+  const cards = CARDS.filter((c) => c.exercises.includes(state.exercise));
+  if (!state.lastReps.length || cards.length < 2) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const rows = cards.map((c) => {
+    const ev = evaluate(compiled(c), state.lastReps);
+    const t = planTitle(c);
+    return `<tr><td>${esc(t.title)}${t.detail ? ` <span class="muted">(${esc(t.detail.toLowerCase())})</span>` : ''}</td><td><span class="verdict v-${ev.overall}">${ev.overall.replace('_', ' ')}</span></td></tr>`;
+  }).join('');
+  el.innerHTML = `<h3>Same reps under other plans</h3><table><tbody>${rows}</tbody></table>`;
+}
+
+function exportLog() {
+  const blob = new Blob([JSON.stringify(state.log, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `ashwin-session-${Date.now()}.json`; a.click();
+}
+
+// ---------------------------------------------------------------- utils
+function chip(id: string, text: string, cls?: 'ok' | 'warn' | 'bad') {
+  const el = $(id); el.textContent = text; el.className = `chip${cls ? ' ' + cls : ''}`;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const round = (x: number, d = 1) => (Number.isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null);
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+init().catch((e) => { console.error(e); chip('chip-pose', `error: ${(e as Error).message}`, 'bad'); });

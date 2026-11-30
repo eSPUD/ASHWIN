@@ -1,0 +1,9 @@
+card_id: rcr_wk4_right
+synthetic: true
+patient_id: synth_0631
+template: rcr
+surgery: rotator_cuff_repair
+approach: n/a
+operated_side: right
+post_op_week: 4
+exercises: [arm_abduction]

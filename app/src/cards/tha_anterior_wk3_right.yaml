@@ -1,0 +1,10 @@
+card_id: tha_anterior_wk3_right
+synthetic: true
+patient_id: synth_0413
+template: tha
+surgery: total_hip_arthroplasty
+approach: anterior
+operated_side: right
+post_op_week: 3
+exercises: [sit_to_stand, squat, standing_hip_abduction]
+notes: "Approach flip: anterior precautions (extension/ER) are not camera-measurable -> asked."

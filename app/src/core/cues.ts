@@ -1,0 +1,156 @@
+// Live verbal coaching during a set. Deterministic and grounded in the same measurements and
+// error bands as the verdict, and rate-limited so it never talks over itself. The VLM is not
+// used here: at ~2 s per call it is too slow for in-movement cues.
+import { ExerciseDef } from './exercises';
+import { MEASURES, MeasureId, MeasureKey, Side, key } from './kinematics';
+import { ActiveRule } from './protocol';
+import { FrameState, RepSummary } from './recorder';
+import { TargetAngle } from './target';
+
+export type CueId =
+  | 'safety_over' | 'view_turn' | 'view_visible' | 'safety_near' | 'form'
+  | 'target_hit' | 'count' | 'last_one' | 'undershoot' | 'pace';
+
+export interface Cue { id: CueId; text: string; priority: number; interrupt: boolean }
+
+const PRIORITY: Record<CueId, number> = {
+  safety_over: 100, view_turn: 80, view_visible: 80, safety_near: 70, form: 60,
+  last_one: 45, target_hit: 40, count: 30, undershoot: 20, pace: 10,
+};
+const COOLDOWN_S: Record<CueId, number> = {
+  safety_over: 3, view_turn: 6, view_visible: 6, safety_near: 4, form: 6,
+  last_one: 0, target_hit: 4, count: 0, undershoot: 8, pace: 10,
+};
+/** Minimum silence between non-interrupting cues (s). */
+export const GLOBAL_GAP_S = 1.8;
+/** A view or pace problem must persist this long before it is mentioned (s). */
+export const PERSIST_S = 1.0;
+
+const NUM = ['zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen'];
+
+export interface CueOptions {
+  exercise: ExerciseDef;
+  rules: ActiveRule[];
+  targets: TargetAngle[];
+  side: Side;
+  minReps?: number;
+}
+
+export class CueEngine {
+  private lastSpoken = -Infinity;
+  private lastById = new Map<CueId, number>();
+  private perRep = new Set<CueId>();
+  private since = new Map<string, number>();
+  private repPeak = NaN;
+
+  constructor(private o: CueOptions) {}
+
+  private k(m: MeasureId): MeasureKey { return key(m, MEASURES[m].axial ? 'left' : this.o.side); }
+
+  /** True once `cond` has held continuously for PERSIST_S. */
+  private persisted(name: string, cond: boolean, t: number): boolean {
+    if (!cond) { this.since.delete(name); return false; }
+    if (!this.since.has(name)) this.since.set(name, t);
+    return t - this.since.get(name)! >= PERSIST_S;
+  }
+
+  private words() {
+    const v = this.o.exercise.view, m = this.o.exercise.primary;
+    const deep = m === 'knee_flexion' || m === 'hip_flexion';
+    return {
+      over: deep ? 'Too deep. Come back up.' : m === 'shoulder_abduction' ? 'Too high. Lower your arm.' : 'Too far. Ease back.',
+      near: deep ? "That's deep enough." : "That's high enough.",
+      under: this.o.targets.find((t) => t.measure === m)?.stat === 'min' ? 'Straighten a little more next time.' : deep ? 'A bit deeper next time.' : 'A bit higher next time.',
+      turn: v === 'side' ? 'Turn side-on to the camera.' : 'Face the camera.',
+    };
+  }
+
+  /** Pick the highest-priority eligible cue, honouring cooldowns and the global gap. */
+  private choose(cands: Omit<Cue, 'priority' | 'interrupt'>[], t: number): Cue | null {
+    const ok = cands
+      .map((c) => ({ ...c, priority: PRIORITY[c.id], interrupt: c.id === 'safety_over' }))
+      .filter((c) => t - (this.lastById.get(c.id) ?? -Infinity) >= COOLDOWN_S[c.id])
+      .filter((c) => c.interrupt || t - this.lastSpoken >= GLOBAL_GAP_S)
+      .sort((a, b) => b.priority - a.priority);
+    const c = ok[0];
+    if (!c) return null;
+    this.lastSpoken = t;
+    this.lastById.set(c.id, t);
+    return c;
+  }
+
+  frame(fs: FrameState): Cue | null {
+    const t = fs.t;
+    const w = this.words();
+    const cands: Omit<Cue, 'priority' | 'interrupt'>[] = [];
+    const ex = this.o.exercise;
+    const prim = fs.filtered[this.k(ex.primary)];
+    if (prim && fs.repActive) this.repPeak = Number.isFinite(this.repPeak) ? Math.max(this.repPeak, prim.value) : prim.value;
+
+    // Safety and form limits, using the same ± band as the gate.
+    for (const r of this.o.rules) {
+      if (!r.measure || r.limit_deg === undefined) continue;
+      if (r.type !== 'precaution_ceiling' && r.type !== 'precaution_floor' && r.type !== 'form_limit') continue;
+      const f = fs.filtered[this.k(r.measure)];
+      if (!f || f.delta.hardAbstain) continue;
+      const lo = f.value - f.delta.delta, hi = f.value + f.delta.delta;
+      if (r.type === 'precaution_ceiling') {
+        if (lo > r.limit_deg) cands.push({ id: 'safety_over', text: w.over });
+        else if (hi > r.limit_deg && !this.perRep.has('safety_near')) cands.push({ id: 'safety_near', text: w.near });
+      } else if (r.type === 'precaution_floor') {
+        if (hi < r.limit_deg) cands.push({ id: 'safety_over', text: "Don't cross your midline. Bring the leg back out." });
+      } else if (lo > r.limit_deg) {
+        cands.push({ id: 'form', text: ex.view === 'side' ? 'Keep your chest up.' : 'Stay upright. No leaning.' });
+      }
+    }
+
+    // View and visibility problems that persist.
+    const pk = prim?.delta.hardAbstain;
+    if (this.persisted('oop', pk === 'out_of_plane' || (!!prim && prim.oop > 25), t)) cands.push({ id: 'view_turn', text: w.turn });
+    // Operated limb hidden but the other one clearly visible in side view: they face the wrong way.
+    const otherSide: Side = this.o.side === 'left' ? 'right' : 'left';
+    const otherVis = MEASURES[ex.primary].axial ? undefined : fs.filtered[key(ex.primary, otherSide)]?.vis;
+    const hidden = !prim || pk === 'low_visibility' || pk === 'not_detected';
+    const wrongWay = hidden && ex.view === 'side' && (otherVis ?? 0) >= 0.7;
+    if (this.persisted('vis', hidden, t)) {
+      cands.push(wrongWay
+        ? { id: 'view_visible', text: `Turn around so your ${this.o.side} leg is nearest the camera.` }
+        : { id: 'view_visible', text: 'Step back so I can see all of you, including your feet.' });
+    }
+    if (this.persisted('jitter', prim?.delta.dominant === 'jitter', t)) cands.push({ id: 'pace', text: 'Nice and slow.' });
+
+    // Target reached (once per rep, and only if no limit is being approached).
+    const tgt = this.o.targets.find((x) => x.measure === ex.primary);
+    if (tgt && prim && fs.repActive && !this.perRep.has('target_hit') && !cands.some((c) => c.id.startsWith('safety'))) {
+      const reached = tgt.stat === 'max' ? prim.value >= tgt.value - 5 : prim.value <= tgt.value + 5;
+      if (reached) cands.push({ id: 'target_hit', text: "Good, that's the spot." });
+    }
+
+    const c = this.choose(cands, t);
+    if (c && (c.id === 'safety_near' || c.id === 'target_hit')) this.perRep.add(c.id);
+    return c;
+  }
+
+  /** Called when a repetition completes: the count, plus a nudge if the rep fell short. */
+  rep(count: number, _rep: RepSummary, t: number): Cue | null {
+    const min = this.o.minReps;
+    const n = NUM[count] ?? String(count);
+    let id: CueId = 'count';
+    let text = n;
+    if (min && count === min - 1) { id = 'last_one'; text = `${n}. Last one.`; }
+    else if (min && count >= min) text = `${n}. Done.`;
+    const tgt = this.o.targets.find((x) => x.measure === this.o.exercise.primary);
+    const short = tgt?.stat === 'max' && Number.isFinite(this.repPeak) && this.repPeak < tgt.value - 10
+      && !this.perRep.has('target_hit') && !this.perRep.has('safety_near');
+    if (short && t - (this.lastById.get('undershoot') ?? -Infinity) >= COOLDOWN_S.undershoot) {
+      text = `${text.endsWith('.') ? text : text + '.'} ${this.words().under}`;
+      this.lastById.set('undershoot', t);
+    }
+    this.perRep.clear();
+    this.repPeak = NaN;
+    // Counts are short and expected, so they pass the global gap (but never interrupt).
+    this.lastSpoken = t;
+    this.lastById.set(id, t);
+    return { id, text, priority: PRIORITY[id], interrupt: false };
+  }
+}

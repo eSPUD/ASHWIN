@@ -1,0 +1,8 @@
+node_modules/
+dist/
+data/
+app/public/models/
+app/public/wasm/
+.DS_Store
+*.log
+eval_out/

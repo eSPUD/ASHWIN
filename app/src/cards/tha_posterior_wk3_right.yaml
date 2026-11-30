@@ -1,0 +1,10 @@
+card_id: tha_posterior_wk3_right
+synthetic: true
+patient_id: synth_0412
+template: tha
+surgery: total_hip_arthroplasty
+approach: posterior
+operated_side: right
+post_op_week: 3
+exercises: [sit_to_stand, squat, standing_hip_abduction]
+notes: "Posterior THA, protected phase: 90° flexion ceiling and midline precaution active."

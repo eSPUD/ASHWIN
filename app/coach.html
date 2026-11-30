@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Exercise session · ASHWIN</title>
+    <link rel="stylesheet" href="/src/ui/styles.css" />
+  </head>
+  <body class="shell patient">
+    <aside class="sidebar">
+      <a class="side-brand" href="/" aria-label="ASHWIN home">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" class="logo-bg"/><circle cx="16" cy="7.5" r="2.4" class="logo-fg"/><path d="M5.5 13h21M16 11v8.5M16 19.5l6.5 0.5 0.5 6.5M16 19.5l-8.5 7" class="logo-line"/></svg>
+        <span>ASHWIN</span>
+      </a>
+      <nav class="side-nav">
+        <a href="/"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+        <a href="/coach.html" class="active"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 7v6l-3 7M12 13l3 7M7 10h10"/></svg>Start Session</a>
+        <a href="/how.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>How it works</a>
+      </nav>
+      <ul class="side-stats">
+        <li><b>100%</b>on-device AI: no cloud, no account</li>
+        <li><b>0%</b>unsafe "all clear" messages in motion-capture tests</li>
+        <li><b>~6°</b>hip and knee angle error, seen side-on</li>
+        <li><b>~50</b>frames per second on a MacBook GPU</li>
+      </ul>
+      <div class="side-foot"><b><span class="dot"></span>Fully private</b>All AI runs on this computer. No cloud, no account, no uploads.</div>
+    </aside>
+
+    <div class="page">
+      <header class="topbar">
+        <a class="wordmark" href="/"><h1>ASHWIN</h1><p class="expansion"><b>A</b>daptive <b>S</b>ystem for <b>H</b>ealing, <b>W</b>ellness, and <b>I</b>ntegrated <b>N</b>euro-rehabilitation</p><span class="privacy-tag"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Fully private, on-device AI assistance for healing, wellness and neuro-rehabilitation</span></a>
+      </header>
+
+      <main class="session">
+        <section class="stage">
+          <div class="exercise-head">
+            <p class="eyebrow" id="exercise-step">Exercise 1 of 3</p>
+            <h2 class="exercise-title" id="exercise-title">Squat</h2>
+            <p id="setup-hint" class="setup-hint"></p>
+          </div>
+          <div class="video-wrap">
+            <video id="video" playsinline muted></video>
+            <canvas id="overlay"></canvas>
+            <div class="hud">
+              <div id="position" class="position">Step into view</div>
+              <div id="hud-reps" class="hud-reps">0</div>
+              <div id="hud-cue" class="hud-cue"></div>
+            </div>
+            <div id="stage-msg" class="stage-msg hidden"></div>
+            <div id="countdown" class="countdown hidden"></div>
+          </div>
+          <div class="start-row">
+            <button id="btn-start" class="primary big">Start set</button>
+            <p class="muted">Or press the <kbd>Space</kbd> bar. The set starts when you're in position and ends by itself.</p>
+          </div>
+          <div class="gauge">
+            <div class="gauge-label" id="gauge-label">Movement</div>
+            <div class="gauge-bar"><div id="gauge-band" class="band"></div><div id="gauge-val" class="val"></div><div id="gauge-limit" class="limit hidden"></div><div id="gauge-target" class="target hidden"></div></div>
+            <div class="gauge-scale"><span>0°</span><span>45°</span><span>90°</span><span>135°</span><span>180°</span></div>
+            <div class="gauge-keys"><span><i class="k-target"></i>your target</span><span><i class="k-limit"></i>your limit</span></div>
+          </div>
+          <section class="dash">
+            <div class="tiles">
+              <div class="tile hero"><div class="label">Reps</div><div class="value"><span id="stat-reps">0</span><span id="stat-reps-goal" class="goal"></span></div><div class="progress"><div id="stat-reps-bar"></div></div></div>
+              <div class="tile"><div class="label">Set time</div><div class="value" id="stat-time">0:00</div></div>
+              <div class="tile"><div class="label">Time per rep</div><div class="value" id="stat-tempo">—</div></div>
+              <div class="tile"><div class="label" id="stat-peak-label">Best</div><div class="value" id="stat-peak">—</div></div>
+              <div class="tile cue"><div class="label">Coach said</div><div class="value small" id="stat-cue">—</div></div>
+            </div>
+            <div class="chart-head"><h3>Each rep</h3><div id="rep-legend" class="legend"></div></div>
+            <div id="rep-chart" class="rep-chart"></div>
+          </section>
+        </section>
+
+        <aside class="panel">
+          <section class="plan">
+            <h2>Your plan</h2>
+            <p class="plan-title" id="plan-title">—</p>
+            <p class="muted" id="plan-detail"></p>
+            <details class="change-plan">
+              <summary>Change plan</summary>
+              <label>Plan from your physiotherapist (examples) <select id="card"></select></label>
+            </details>
+          </section>
+
+          <section>
+            <h2>Today's exercises</h2>
+            <ol id="exercise-list" class="exercise-list"></ol>
+          </section>
+
+          <section>
+            <h2>This week, remember</h2>
+            <ul id="precautions" class="precautions"></ul>
+          </section>
+
+          <section id="result-box">
+            <h2>After your set</h2>
+            <div id="result" class="result empty">Your feedback will appear here after each set.</div>
+          </section>
+
+          <section class="redflags">
+            <h2>Stop and contact your care team if you notice</h2>
+            <ul>
+              <li>Pain that is getting worse, or doesn't settle with rest</li>
+              <li>New swelling, warmth or pain in your calf</li>
+              <li>Redness, heat or fluid around your wound, or a fever</li>
+              <li>Your joint suddenly feels unstable, gives way or "pops"</li>
+            </ul>
+            <p class="emergency">Chest pain or trouble breathing: call your emergency number now.</p>
+          </section>
+
+          <details class="physio">
+            <summary>For your physiotherapist</summary>
+            <div id="tech" class="tech muted">Do a set to see the measurements.</div>
+            <div id="flip" class="flip hidden"></div>
+            <div class="log-box">
+              <button id="btn-export" class="link">Export session log</button>
+              <span id="log-count" class="muted"></span>
+            </div>
+          </details>
+
+          <details class="settings">
+            <summary>Settings</summary>
+            <div class="settings-grid">
+              <label class="inline"><input type="checkbox" id="tts" checked /> Speak feedback</label>
+              <label class="inline"><input type="checkbox" id="live-cues" checked /> Coach during the set</label>
+              <label class="inline"><input type="checkbox" id="guide" checked /> Show target outline</label>
+              <label class="inline"><input type="checkbox" id="pixelate" checked /> Pixelate my face</label>
+              <label class="inline"><input type="checkbox" id="narrate" checked /> AI-worded feedback</label>
+              <label>AI model <select id="vlm-model"></select></label>
+              <label>Camera <select id="source"><option value="webcam">Webcam</option><option value="file">Video file…</option></select></label>
+              <input id="file" type="file" accept="video/*" class="hidden" />
+              <label>Tracking quality <select id="pose-variant"><option value="lite">Fast</option><option value="full" selected>Balanced</option><option value="heavy">Precise</option></select></label>
+            </div>
+            <div class="chips">
+              <span id="chip-pose" class="chip">pose: loading…</span>
+              <span id="chip-fps" class="chip">– fps</span>
+              <span id="chip-view" class="chip">view: –</span>
+              <span id="chip-vlm" class="chip">AI: checking…</span>
+            </div>
+          </details>
+        </aside>
+      </main>
+
+      <footer>Research prototype · plans shown are synthetic examples · not medical advice · always follow your clinician's instructions</footer>
+    </div>
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>

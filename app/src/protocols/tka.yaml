@@ -1,0 +1,53 @@
+# SYNTHETIC research template — NOT clinical advice. Staging loosely follows the APTA TKA CPG
+# (Jette et al. 2020, PMC7462050): early full extension and progressive flexion targets.
+template_id: tka
+surgery: total_knee_arthroplasty
+synthetic: true
+source_note: "APTA TKA clinical practice guideline (Jette et al., Phys Ther 2020)"
+rules:
+  - id: prec_knee_flex_deep
+    type: precaution_ceiling
+    measure: knee_flexion
+    side: operated
+    limit_deg: 90
+    when: { weeks: [0, 6] }
+    exercises: [squat]
+    text: "No squatting deeper than 90 degrees of knee bend in the first 6 weeks."
+  - id: rom_flex_wk2
+    type: rom_target
+    measure: knee_flexion
+    side: operated
+    target_deg: 90
+    when: { weeks: [0, 5] }
+    exercises: [seated_knee_extension]
+    text: "Bend the operated knee to at least 90 degrees."
+  - id: rom_flex_wk6
+    type: rom_target
+    measure: knee_flexion
+    side: operated
+    target_deg: 110
+    when: { weeks: [6, 52] }
+    exercises: [seated_knee_extension]
+    text: "Bend the operated knee to at least 110 degrees."
+  - id: rom_ext
+    type: rom_target
+    measure: knee_flexion
+    side: operated
+    stat: min
+    target_deg: 5
+    exercises: [seated_knee_extension]
+    text: "Straighten the operated knee fully (within 5 degrees of straight)."
+  - id: form_trunk_squat
+    type: form_limit
+    measure: trunk_lean
+    side: both
+    limit_deg: 45
+    exercises: [squat]
+    text: "Keep your chest up; do not fold forward past about 45 degrees."
+  - id: reps_10
+    type: count_target
+    min_reps: 10
+    text: "Ten repetitions."
+  - id: ask_pain
+    type: not_visually_assessable
+    text: "Was your pain above 5 out of 10 during the set?"

@@ -1,0 +1,9 @@
+card_id: tka_wk2_left
+synthetic: true
+patient_id: synth_0520
+template: tka
+surgery: total_knee_arthroplasty
+approach: n/a
+operated_side: left
+post_op_week: 2
+exercises: [seated_knee_extension, squat]

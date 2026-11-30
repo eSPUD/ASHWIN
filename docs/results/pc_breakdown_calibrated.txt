@@ -1,0 +1,20 @@
+Coverage / selective accuracy by exercise/view:
+  arm_abduction/front: n=162 coverage 57% sel.acc 100%
+  arm_abduction/half-profile: n=216 coverage 0% sel.acc –
+  squat/half-profile: n=770 coverage 41% sel.acc 100%
+  squat/side: n=630 coverage 71% sel.acc 100%
+  standing_hip_abduction/front: n=502 coverage 53% sel.acc 100%
+  standing_hip_abduction/half-profile: n=282 coverage 0% sel.acc –
+By distance of mocap angle from the nearest safety limit:
+  5–10°: n=327 coverage 6% sel.acc 100%
+  10–20°: n=438 coverage 13% sel.acc 100%
+  ≥20°: n=859 coverage 48% sel.acc 100%
+  no safety rule: n=881 coverage 70% sel.acc 100%
+  <5°: n=57 coverage 21% sel.acc 100%
+Confident errors:
+Abstention causes:
+  uncertain:out_of_plane: 758
+  uncertain:jitter: 230
+  uncertain:intrinsic: 110
+  uncertain:range_end: 23
+  uncertain:low_visibility: 12
