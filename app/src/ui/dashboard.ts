@@ -5,7 +5,7 @@ import { MEASURES, MeasureId } from '../core/kinematics';
 
 export type RepStatus = 'pass' | 'uncertain' | 'fail' | 'none';
 
-export interface RepPoint { n: number; peak: number; delta: number; status: RepStatus; seconds: number; reachedTarget: boolean }
+export interface RepPoint { n: number; peak: number; delta: number; status: RepStatus; seconds: number; reachedTarget: boolean; /** Seconds held at the end position. */ hold?: number; held?: boolean }
 
 const STATUS: Record<RepStatus, { color: string; glyph: string; word: string }> = {
   pass: { color: '#0ca30c', glyph: '✓', word: 'inside limit' },
@@ -27,11 +27,27 @@ export class Dashboard {
   private stat: 'max' | 'min' = 'max';
   private target?: number;
   private limit?: number;
+  private holdGoal?: number;
 
-  reset(o: { minReps?: number; measure: MeasureId; stat: 'max' | 'min'; target?: number; limit?: number }, now: number) {
-    Object.assign(this, { reps: [], t0: now, running: true, ...o });
+  reset(o: { minReps?: number; measure: MeasureId; stat: 'max' | 'min'; target?: number; limit?: number; holdGoal?: number }, now: number) {
+    Object.assign(this, { reps: [], t0: now, running: true, holdGoal: undefined, ...o });
     this.setCue('');
+    this.setHold(0);
     this.render(now);
+  }
+
+  /** Live "time at position": a timer on the video while the patient holds the end of the range. */
+  setHold(seconds: number) {
+    const hud = $('hud-hold');
+    const g = this.holdGoal;
+    const show = !!g && this.running && seconds >= 0.2;
+    hud.classList.toggle('show', show);
+    if (!show) return;
+    const done = seconds >= g!;
+    hud.classList.toggle('done', done);
+    hud.querySelector('.hh-time')!.textContent = done ? `${g} s ✓` : `${seconds.toFixed(1)} / ${g} s`;
+    (hud.querySelector('.hh-bar i') as HTMLElement).style.width = `${Math.min(100, (100 * seconds) / g!)}%`;
+    $('stat-hold').textContent = `${Math.min(seconds, g!).toFixed(1)} / ${g} s`;
   }
 
   stop(now: number) { this.running = false; this.tStop = now; this.render(now); }
@@ -61,6 +77,8 @@ export class Dashboard {
     const best = n ? (this.stat === 'max' ? Math.max(...this.reps.map((r) => r.peak)) : Math.min(...this.reps.map((r) => r.peak))) : NaN;
     $('stat-peak').textContent = Number.isFinite(best) ? `${Math.round(best)}°` : '—';
     $('stat-peak-label').textContent = `${this.stat === 'max' ? 'Peak' : 'Straightest'} ${MEASURES[this.measure].label}`;
+    $('stat-hold-label').textContent = this.holdGoal ? `Hold at end (${this.holdGoal} s)` : 'Hold at end';
+    $('stat-hold').textContent = !this.holdGoal ? '—' : n ? `${this.reps.filter((r) => r.held).length} of ${n} reps` : `goal ${this.holdGoal} s`;
     this.chart();
   }
 
@@ -87,7 +105,7 @@ export class Dashboard {
       const s = STATUS[r.status];
       const h = Math.max(1, base - top), rr = Math.min(4, h);
       const path = `M${x},${base} V${top + rr} Q${x},${top} ${x + rr},${top} H${x + bw - rr} Q${x + bw},${top} ${x + bw},${top + rr} V${base} Z`;
-      const tip = `Rep ${r.n}: ${Math.round(r.peak)}° ± ${Math.round(r.delta)}°${r.status !== 'none' ? ` · ${s.glyph} ${s.word}` : ''}${r.reachedTarget ? ' · target reached' : ''}`;
+      const tip = `Rep ${r.n}: ${Math.round(r.peak)}° ± ${Math.round(r.delta)}°${r.status !== 'none' ? ` · ${s.glyph} ${s.word}` : ''}${r.reachedTarget ? ' · target reached' : ''}${r.hold !== undefined && this.holdGoal ? ` · held ${r.hold.toFixed(1)} s${r.held ? ' ✓' : ` (goal ${this.holdGoal} s)`}` : ''}`;
       return `<g class="bar" data-tip="${esc(tip)}">
         <rect class="hit" x="${cx - slotW / 2}" y="${pad.t}" width="${slotW}" height="${H - pad.t - pad.b}"/>
         <path d="${path}" fill="${s.color}"/>

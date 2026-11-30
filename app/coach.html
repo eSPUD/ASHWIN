@@ -51,6 +51,7 @@
             <p id="rest-next" class="rest-next"></p>
             <p class="rest-actions"><a class="button primary" href="/settings.html#sideweek">Change week in My Therapy</a> <span class="muted">The camera is off: nothing is recorded this week.</span></p>
           </section>
+          <section id="qn" class="qn" hidden aria-live="polite"></section>
           <div class="video-wrap">
             <video id="video" playsinline muted></video>
             <canvas id="overlay"></canvas>
@@ -58,6 +59,7 @@
               <div id="position" class="position">Step into view</div>
               <div id="hud-reps" class="hud-reps">0</div>
               <div id="hud-cue" class="hud-cue"></div>
+              <div id="hud-hold" class="hud-hold" aria-live="polite"><span class="hh-label">Hold</span><span class="hh-time">0.0 s</span><i class="hh-bar"><i></i></i></div>
               <div class="sim-wrap session-clock video-stamp">
                 <button id="sim-clock" class="sim-clock" type="button" aria-label="Session date and time (simulated). Click to change.">
                   <span class="rec-dot" aria-hidden="true"></span><span class="rec-label">REC</span>
@@ -71,6 +73,7 @@
           </div>
           <div class="start-row">
             <button id="btn-start" class="primary big">Start set</button>
+            <button id="btn-finish" class="big" type="button" hidden>Finish session</button>
             <p class="muted">Or press the <kbd>Space</kbd> bar. The set starts when you're in position and ends by itself.</p>
           </div>
           <div class="gauge">
@@ -84,6 +87,7 @@
               <div class="tile hero"><div class="label">Reps</div><div class="value"><span id="stat-reps">0</span><span id="stat-reps-goal" class="goal"></span></div><div class="progress"><div id="stat-reps-bar"></div></div></div>
               <div class="tile"><div class="label">Set time</div><div class="value" id="stat-time">0:00</div></div>
               <div class="tile"><div class="label">Time per rep</div><div class="value" id="stat-tempo">—</div></div>
+              <div class="tile"><div class="label" id="stat-hold-label">Hold at end</div><div class="value" id="stat-hold">—</div></div>
               <div class="tile"><div class="label" id="stat-peak-label">Best</div><div class="value" id="stat-peak">—</div></div>
               <div class="tile cue"><div class="label">Coach said</div><div class="value small" id="stat-cue">—</div></div>
             </div>

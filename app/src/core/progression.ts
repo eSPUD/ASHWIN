@@ -8,7 +8,7 @@
 // Clinical note (from the table): timelines follow criterion-based phases; individual
 // progression depends on surgical technique, tissue healing, pain, swelling and the surgeon's
 // restrictions. These plans are research examples, not a substitute for the care team.
-import { ExerciseDef, ExerciseId } from './exercises';
+import { EXERCISES, ExerciseDef, ExerciseId } from './exercises';
 import { MEASURES, MeasureId } from './kinematics';
 import { Rule } from './protocol';
 
@@ -48,13 +48,13 @@ export const EXIT_CRITERIA: Record<string, string> = {
   spine: 'Hip-hinging without bending the lower back, and brisk walking for 30+ minutes without leg symptoms.',
 };
 
-export interface PhaseDose { sets: number; reps: number; note?: string }
+export interface PhaseDose { sets: number; reps: number; note?: string; /** Seconds to hold the end position (overrides the exercise default). */ hold?: number }
 /** Master Exercise Dosage, by phase (weeks 1–2, 3–4, 5–6, 7–8, 9–12). */
 export const DOSAGE: Record<ExerciseId, PhaseDose[]> = {
   sit_to_stand: [{ sets: 2, reps: 6 }, { sets: 3, reps: 10 }, { sets: 3, reps: 10 }, { sets: 3, reps: 12 }, { sets: 4, reps: 15, note: 'or weighted, 8–10 reps' }],
   squat: [{ sets: 2, reps: 8, note: 'mini-arc' }, { sets: 2, reps: 10, note: 'mini-arc' }, { sets: 3, reps: 10 }, { sets: 3, reps: 12 }, { sets: 3, reps: 15, note: 'or goblet load, 8–12 reps' }],
-  standing_hip_abduction: [{ sets: 2, reps: 10, note: '2-second hold' }, { sets: 2, reps: 10, note: '2-second hold' }, { sets: 3, reps: 12 }, { sets: 3, reps: 15 }, { sets: 3, reps: 20, note: 'with band or cuff' }],
-  seated_knee_extension: [{ sets: 3, reps: 10, note: '2–3 s hold at the top' }, { sets: 3, reps: 15, note: '2–3 s hold at the top' }, { sets: 3, reps: 10, note: '3 s lowering' }, { sets: 3, reps: 12, note: '3 s lowering' }, { sets: 3, reps: 12, note: '3 s lowering' }],
+  standing_hip_abduction: [{ sets: 2, reps: 10, note: '2-second hold', hold: 2 }, { sets: 2, reps: 10, note: '2-second hold', hold: 2 }, { sets: 3, reps: 12 }, { sets: 3, reps: 15 }, { sets: 3, reps: 20, note: 'with band or cuff' }],
+  seated_knee_extension: [{ sets: 3, reps: 10, note: '2–3 s hold at the top', hold: 2 }, { sets: 3, reps: 15, note: '2–3 s hold at the top', hold: 2 }, { sets: 3, reps: 10, note: '3 s lowering' }, { sets: 3, reps: 12, note: '3 s lowering' }, { sets: 3, reps: 12, note: '3 s lowering' }],
   arm_abduction: [{ sets: 2, reps: 10, note: 'passive / assisted' }, { sets: 3, reps: 10, note: 'passive / assisted' }, { sets: 3, reps: 10 }, { sets: 3, reps: 12 }, { sets: 3, reps: 15 }],
 };
 /** Surgery-specific doses from the detailed protocols. */
@@ -69,6 +69,11 @@ export function doseFor(therapy: string, ex: ExerciseId, week: number): PhaseDos
   return DOSE_OVERRIDES[therapy]?.[ex]?.[i] ?? DOSAGE[ex][i];
 }
 export const doseLabel = (d: PhaseDose) => `${d.sets} × ${d.reps}${d.note ? ` (${d.note})` : ''}`;
+
+/** Seconds to hold the end position of each rep this week ("time at position"). */
+export function holdFor(therapy: string, ex: ExerciseId, week: number): number {
+  return doseFor(therapy, ex, week).hold ?? EXERCISES[ex].holdS;
+}
 
 export interface Phase { index: number; from: number; to: number; name: string; description: string }
 
@@ -293,6 +298,8 @@ export function phaseRules(therapy: string, ex: ExerciseId, week: number): Rule[
   }
   const dose = doseFor(therapy, ex, week);
   out.push({ id: `ph_${ex}_reps`, type: 'count_target', side: 'operated', stat: 'max', min_reps: dose.reps, exercises: [ex], text: `${dose.reps} repetitions per set.` });
+  const hold = holdFor(therapy, ex, week);
+  out.push({ id: `ph_${ex}_hold`, type: 'hold_target', side: 'operated', stat: 'max', hold_s: hold, exercises: [ex], text: `Hold the end position for ${hold} second${hold === 1 ? '' : 's'} each repetition.` });
   if (therapy === 'tka' && ex === 'seated_knee_extension') {
     const g = TKA_FLEX_GOAL[ph.index];
     out.push({ id: 'ph_tka_flex_goal', type: 'rom_target', measure: 'knee_flexion', side: 'operated', stat: 'max', target_deg: g, exercises: [ex], text: `Bend the operated knee to at least ${g} degrees.` });

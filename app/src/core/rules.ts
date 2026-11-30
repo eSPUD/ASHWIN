@@ -28,6 +28,10 @@ export interface EvidenceRow {
   /** count_target only. */
   count?: number;
   min_reps?: number;
+  /** hold_target only: required seconds, reps held long enough, and the median hold. */
+  hold_s?: number;
+  held_reps?: number;
+  median_hold_s?: number;
 }
 
 export interface Evaluation {
@@ -35,6 +39,11 @@ export interface Evaluation {
   overall: Verdict;
   reps: number;
 }
+
+/** Timing slack for a hold (s): one or two video frames plus filter settling. */
+export const HOLD_GRACE_S = 0.3;
+/** Share of reps that must be held long enough for the hold goal to pass. */
+export const HOLD_PASS_FRAC = 0.8;
 
 /** Share of frames in a rep that may be unmeasurable before the rep cannot be cleared. */
 export const MAX_HARD_FRAC = 0.1;
@@ -121,6 +130,16 @@ function evalTarget(r: ActiveRule, reps: RepSummary[]): EvidenceRow {
   };
 }
 
+function evalHold(r: ActiveRule, reps: RepSummary[]): EvidenceRow {
+  const base = { ...baseRow(r, reps.length), hold_s: r.hold_s };
+  const holds = reps.map((x) => x.holdS).filter((x): x is number => x !== undefined && Number.isFinite(x));
+  if (!holds.length) return { ...base, status: 'not_measured' };
+  const need = (r.hold_s ?? 0) - HOLD_GRACE_S;
+  const held = holds.filter((h) => h >= need).length;
+  const sorted = [...holds].sort((a, b) => a - b);
+  return { ...base, held_reps: held, median_hold_s: r1(sorted[Math.floor(sorted.length / 2)]), status: held >= Math.ceil(HOLD_PASS_FRAC * holds.length) ? 'pass' : 'fail' };
+}
+
 function baseRow(r: ActiveRule, n: number): EvidenceRow {
   return { rule_id: r.id, type: r.type, severity: r.severity, text: r.text, measure: r.measure, side: r.side, status: 'not_measured', reps_evaluated: n };
 }
@@ -136,6 +155,7 @@ export function evaluate(p: CompiledProtocol, reps: RepSummary[]): Evaluation {
         const row = baseRow(r, reps.length);
         return { ...row, count: reps.length, min_reps: r.min_reps, status: reps.length >= (r.min_reps ?? 0) ? 'pass' : 'fail' };
       }
+      case 'hold_target': return evalHold(r, reps);
       case 'not_visually_assessable': return { ...baseRow(r, reps.length), status: 'ask' };
     }
   });

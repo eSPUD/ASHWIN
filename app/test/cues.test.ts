@@ -14,7 +14,7 @@ const frame = (t: number, hip: number, knee = 60, opts: { oop?: number; vis?: nu
     value, vis: opts.vis ?? 0.95, oop: opts.oop ?? 0,
     delta: computeDelta({ measure, value, vis: opts.vis ?? 0.95, oopDeg: opts.oop ?? 0, jitterSd: 0 }),
   });
-  return { t, repActive: opts.active ?? true, primaryValue: knee, filtered: { 'hip_flexion:right': f('hip_flexion', hip), 'knee_flexion:right': f('knee_flexion', knee), 'trunk_lean:left': f('trunk_lean', 20) } };
+  return { t, repActive: opts.active ?? true, primaryValue: knee, holdS: 0, filtered: { 'hip_flexion:right': f('hip_flexion', hip), 'knee_flexion:right': f('knee_flexion', knee), 'trunk_lean:left': f('trunk_lean', 20) } };
 };
 
 describe('live verbal cues', () => {
@@ -73,6 +73,6 @@ describe('glow feedback', () => {
     expect(limitState(frame(0, 110), p.rules, 'right')).toBe('bad'); // hip 110 − 11 > 90
     expect(limitState(frame(0, 60), p.rules, 'right')).toBe('good');
     expect(limitState(frame(0, 85), p.rules, 'right')).toBe('good'); // close but not clearly past: no red
-    expect(limitState({ t: 0, repActive: false, primaryValue: NaN, filtered: {} }, p.rules, 'right')).toBe('none');
+    expect(limitState({ t: 0, repActive: false, primaryValue: NaN, holdS: 0, filtered: {} }, p.rules, 'right')).toBe('none');
   });
 });

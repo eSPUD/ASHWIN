@@ -28,6 +28,12 @@ await page.addInitScript(() => {
   const orig = window.speechSynthesis.speak.bind(window.speechSynthesis);
   window.speechSynthesis.speak = (u) => { window.__spoken.push(`${(performance.now() / 1000).toFixed(1)}s ${u.text}`); orig(u); };
 });
+// --plan therapy:side:week uses the patient's own plan (My Therapy) instead of an example card.
+const plan = arg('plan', '');
+if (plan) {
+  const [therapy, side, week] = plan.split(':');
+  await page.addInitScript((p) => localStorage.setItem('ashwin:plan', JSON.stringify(p)), { therapy, side, week: Number(week) });
+}
 await page.goto(url);
 await page.waitForFunction(() => /pose: (lite|full|heavy) ·/.test(document.getElementById('chip-pose')?.textContent ?? ''), null, { timeout: 60000 });
 await page.click('.change-plan summary');
@@ -35,7 +41,22 @@ await page.selectOption('#card', card);
 await page.click(`#exercise-list button[data-ex="${exercise}"]`);
 await page.waitForFunction(() => /AI: .*\(local\)|offline/.test(document.getElementById('chip-vlm')?.textContent ?? ''), null, { timeout: 90000 });
 console.log('chips:', await page.$$eval('.chip', (els) => els.map((e) => e.textContent).join(' | ')));
-await page.click('#btn-start'); // explains the exercise, waits until in position, then counts down
+/** Answer the on-screen questionnaire, one question at a time (option A, the all-clear answer). */
+async function answerQuestionnaire(name) {
+  await page.waitForSelector('#qn:not([hidden]) .qn-opt', { timeout: 10000 });
+  await page.screenshot({ path: join(shots, `ashwin-${name}-q1.png`) });
+  for (let i = 0; i < 8; i++) {
+    if (await page.$('#qn-done, #qn-redo')) break;
+    await page.click('#qn .qn-opt[data-id="A"]');
+    const next = await page.$('#qn-next');
+    if (next) await next.click();
+    await page.waitForTimeout(450);
+  }
+  await page.screenshot({ path: join(shots, `ashwin-${name}-outcome.png`) });
+  console.log(`${name} questionnaire:`, (await page.textContent('#qn .qn-outcome'))?.replace(/\s+/g, ' ').trim());
+}
+await answerQuestionnaire('pre');
+await page.click('#qn-done'); // "Start exercises": explains the exercise, waits until in position, then counts down
 await page.waitForFunction(() => document.querySelector('#btn-start')?.textContent?.includes('Stop'), null, { timeout: 120000 });
 await page.waitForTimeout(seconds * 1000);
 await page.screenshot({ path: join(shots, 'ashwin-live.png') });
@@ -47,4 +68,15 @@ console.log('reps:', await page.textContent('#stat-reps'), '| coach said:', awai
 console.log('result:', (await page.textContent('#result'))?.replace(/\s+/g, ' ').slice(0, 900));
 console.log('flip:', (await page.textContent('#flip'))?.replace(/\s+/g, ' '));
 console.log('spoken:\n  ' + (await page.evaluate(() => window.__spoken)).join('\n  '));
+// Finish the session: post-session questionnaire, then the report for the care team.
+if (await page.isVisible('#btn-finish')) {
+  await page.click('#btn-finish');
+  await answerQuestionnaire('post');
+  await page.click('#qn-done');
+  await page.goto(url.replace(/coach\.html.*/, 'report.html'));
+  await page.waitForSelector('.rep-q-card');
+  await page.screenshot({ path: join(shots, 'ashwin-report.png'), fullPage: true });
+  console.log('report questionnaire:', (await page.textContent('.rep-q'))?.replace(/\s+/g, ' ').slice(0, 400));
+  console.log('report sets:', (await page.textContent('.rep-table tbody'))?.replace(/\s+/g, ' ').slice(0, 300));
+}
 await browser.close();

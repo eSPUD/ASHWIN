@@ -17,6 +17,7 @@ export const RuleType = z.enum([
   'rom_target', // progress: reach target (stat=max: max ≥ target; stat=min: min ≤ target)
   'form_limit', // form: measured max ≤ limit (e.g. trunk compensation)
   'count_target', // progress: reps ≥ min_reps
+  'hold_target', // progress: hold the end of the range ≥ hold_s seconds in most reps
   'not_visually_assessable', // must ask the patient, never guess (pain, dizziness…)
 ]);
 export type RuleType = z.infer<typeof RuleType>;
@@ -32,6 +33,7 @@ export const Rule = z.object({
   target_deg: z.number().optional(),
   stat: z.enum(['max', 'min']).default('max'),
   min_reps: z.number().int().optional(),
+  hold_s: z.number().optional(),
   exercises: z.array(z.enum(exerciseIds)).optional(),
   when: z
     .object({
@@ -140,6 +142,7 @@ export function renderCardText(p: CompiledProtocol, opts: { paraphrase?: boolean
     else if (r.type === 'form_limit') rule = `FORM: ${what} should stay at or below ${num(r.limit_deg!)} degrees`;
     else if (r.type === 'rom_target') rule = r.stat === 'max' ? `TARGET: ${what} should reach at least ${num(r.target_deg!)} degrees` : `TARGET: ${what} should get down to ${num(r.target_deg!)} degrees or less`;
     else if (r.type === 'count_target') rule = `TARGET: at least ${num(r.min_reps!)} repetitions`;
+    else if (r.type === 'hold_target') rule = `TARGET: hold the end position at least ${num(r.hold_s!)} seconds each repetition`;
     else rule = `ASK (not visible on camera): ${r.text}`;
     lines.push(`- [${r.id}] ${rule}`);
   }
@@ -187,6 +190,7 @@ export function renderFullCardText(card: Card, template: Template, opts: { parap
     else if (r.type === 'form_limit') rule = `FORM: ${what} should stay at or below ${num(r.limit_deg!)} degrees`;
     else if (r.type === 'rom_target') rule = r.stat === 'min' ? `TARGET: ${what} should get down to ${num(r.target_deg!)} degrees or less` : `TARGET: ${what} should reach at least ${num(r.target_deg!)} degrees`;
     else if (r.type === 'count_target') rule = `TARGET: at least ${num(r.min_reps!)} repetitions`;
+    else if (r.type === 'hold_target') rule = `TARGET: hold the end position at least ${num(r.hold_s!)} seconds each repetition`;
     else rule = `ASK (not visible on camera): ${r.text}`;
     lines.push(`- [${r.id}] ${rule}${cond.length ? ` (applies: ${cond.join('; ')})` : ''}`);
   }

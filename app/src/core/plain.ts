@@ -48,6 +48,7 @@ function line(r: EvidenceRow, stat: 'max' | 'min' | undefined): CheckItem | null
   const w = r.measure ? WORD[r.measure as MeasureId] ?? r.measure : '';
   const L = r0(r.limit_deg), m = r0(r.measured_deg);
   const id = r.rule_id;
+  if (r.status === 'not_measured' && r.type === 'hold_target') return null;
   if (r.status === 'not_measured' && r.type !== 'count_target') return { mark: 'unsure', rule_id: id, text: `The camera couldn't measure your ${w}.` };
   switch (r.type) {
     case 'precaution_ceiling':
@@ -78,6 +79,11 @@ function line(r: EvidenceRow, stat: 'max' | 'min' | undefined): CheckItem | null
         : { mark: 'unsure', rule_id: id, text: `Your ${w} was close to the ${L}° guide.` };
     case 'count_target':
       return { mark: (r.count ?? 0) >= (r.min_reps ?? 0) ? 'ok' : 'info', rule_id: id, text: `${r.count ?? 0} of ${r.min_reps} repetitions.` };
+    case 'hold_target': {
+      const s = `${r.hold_s} second${r.hold_s === 1 ? '' : 's'}`;
+      return r.status === 'pass' ? { mark: 'ok', rule_id: id, text: `You held the end position for ${s} (${r.held_reps} of ${r.reps_evaluated} reps).` }
+        : { mark: 'info', rule_id: id, text: `Hold the end position a little longer: ${s} each rep (${r.held_reps} of ${r.reps_evaluated} reps were long enough).` };
+    }
     default:
       return null; // "ask" rules become check-in questions
   }

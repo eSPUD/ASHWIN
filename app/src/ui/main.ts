@@ -15,9 +15,11 @@ import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
 import { Cue, CueEngine, limitState } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
 import { simDayKey, simNow } from '../core/clock';
-import { SetRecord, saveRecord } from '../core/report';
+import { SetRecord, loadRecords, saveRecord } from '../core/report';
 import { activeExercises, cardFromPlan, currentPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
-import { PhaseEntry, RED_FLAGS, entryFor, exerciseForPhase, phaseFor, phaseLabel, rpeFor } from '../core/progression';
+import { PHASES, PhaseEntry, RED_FLAGS, entryFor, exerciseForPhase, phaseFor, phaseLabel, rpeFor } from '../core/progression';
+import { Answers, Part, QResponse, QUESTIONS, findResponse, postOutcome, preOutcome, saveResponse } from '../core/questionnaire';
+import { HOLD_GRACE_S } from '../core/rules';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
@@ -52,7 +54,16 @@ function initialCard(): Card {
 /** No camera-coached exercise this week (e.g. shoulder repair, weeks 1–4). */
 const restWeek = () => state.card.exercises.length === 0;
 /** This week's dose for an exercise (Master Exercise Dosage; 3 sets for the example plans). */
-const doseNow = (e: ExerciseId = state.exercise) => (state.card === MY_CARD && THERAPY && MY_PLAN ? doseFor(THERAPY.id, e, MY_PLAN.week) : null);
+const doseNow = (e: ExerciseId = state.exercise) => (state.card === MY_CARD && THERAPY && MY_PLAN ? doseFor(THERAPY.id, e, doseWeek()) : null);
+/** Week whose dose applies today: the previous phase after a 24-hour flare (pre-session check). */
+function doseWeek(): number {
+  if (!MY_PLAN) return 1;
+  if (!state.regressed) return MY_PLAN.week;
+  const ph = phaseFor(MY_PLAN.week);
+  return ph.index > 0 ? PHASES[ph.index - 1].to : MY_PLAN.week;
+}
+/** Seconds to hold the end position each rep (time at position), from the active rules. */
+const holdGoal = (p: CompiledProtocol = compiled()) => p.rules.find((r) => r.type === 'hold_target')?.hold_s;
 const setsGoal = (e: ExerciseId = state.exercise) => doseNow(e)?.sets ?? 3;
 /** Seconds without a new rep before a set ends by itself. */
 const IDLE_END_S = 12;
@@ -90,6 +101,11 @@ const state = {
   viewClear: false,
   glowBadUntil: 0,
   otherFaces: [] as Box[],
+  /** Today's questionnaire answers for this plan (pre: before the first set; post: at the end). */
+  pre: null as QResponse | null,
+  post: null as QResponse | null,
+  /** Today's sets and reps drop to the previous phase (24-hour soreness rule). */
+  regressed: false,
 };
 
 const pose = new Pose();
@@ -104,11 +120,12 @@ const recording = () => state.phase === 'recording';
 // ---------------------------------------------------------------- setup
 async function init() {
   loadSets();
+  loadQuestionnaires();
   renderRedFlags();
   populateCards();
   bindControls();
   // A new simulated day starts a fresh set count.
-  window.addEventListener('ashwin:simclock', () => { loadSets(); renderPlan(); });
+  window.addEventListener('ashwin:simclock', () => { loadSets(); loadQuestionnaires(); renderPlan(); });
   { const ex = EXERCISES[state.exercise]; dash.reset({ measure: ex.primary, stat: 'max' }, performance.now()); dash.stop(performance.now()); }
   try {
     const cal = await fetch('/calibration.json');
@@ -179,7 +196,8 @@ function syncDemo() {
 function renderRestPanel() {
   const rest = restWeek();
   $('rest-panel').hidden = !rest;
-  for (const sel of ['.video-wrap', '.start-row', '.gauge', '.dash']) document.querySelector<HTMLElement>(`.stage ${sel}`)!.hidden = rest;
+  $('qn').hidden = rest || !qn;
+  for (const sel of ['.video-wrap', '.start-row', '.gauge', '.dash']) document.querySelector<HTMLElement>(`.stage ${sel}`)!.hidden = rest || !!qn;
   $('result-box').hidden = rest; // no sets this week, so no after-set feedback
   if (!rest) return;
   const ph = MY_PLAN ? phaseFor(MY_PLAN.week) : null;
@@ -264,7 +282,8 @@ function renderPlan() {
   const tp = state.targets.find((x) => x.measure === EXERCISES[state.exercise].primary);
   const en = entryNow(state.exercise);
   const exd = EXERCISES[state.exercise];
-  $('setup-hint').innerHTML = `${en ? `<b>This week:</b> ${esc(en.text)} ` : ''}${exd.cue ? `<b>Cue:</b> ${esc(exd.cue)} ` : ''}${esc(setupText(EXERCISES[state.exercise].setup, state.card.surgery))}${tp ? ` Aim for the green outline: ${tp.stat === 'min' ? 'straighten to' : 'about'} ${tp.value}° ${WORD[tp.measure]}.` : ''}`;
+  const hg = holdGoal(p);
+  $('setup-hint').innerHTML = `${en ? `<b>This week:</b> ${esc(en.text)} ` : ''}${exd.cue ? `<b>Cue:</b> ${esc(exd.cue)} ` : ''}${esc(setupText(EXERCISES[state.exercise].setup, state.card.surgery))}${tp ? ` Aim for the green outline: ${tp.stat === 'min' ? 'straighten to' : 'about'} ${tp.value}° ${WORD[tp.measure]}` : ''}${hg ? `${tp ? ', then' : ''} <b>hold ${hg} s</b> at the end of each rep.` : tp ? '.' : ''}${state.regressed && state.card === MY_CARD ? ' <b>Lighter today:</b> previous phase\'s sets and reps (24-hour soreness rule).' : ''}`;
   }
 
   // Precautions and goals in plain words (safety first).
@@ -297,6 +316,7 @@ function bindControls() {
     state.card = ALL_CARDS.find((c) => c.card_id === (e.target as HTMLSelectElement).value)!;
     sessionStorage.setItem(CARD_SESSION_KEY, state.card.card_id); // keep this choice for the session
     loadSets();
+    loadQuestionnaires();
     state.exercise = state.card.exercises[0] ?? allExercises(state.card)[0];
     state.remeasures = 0;
     renderPlan();
@@ -331,6 +351,7 @@ function bindControls() {
     video.srcObject = null; video.src = URL.createObjectURL(f); video.loop = true; video.play();
   };
   $('btn-start').onclick = onMainButton;
+  $('btn-finish').onclick = () => openQuestionnaire('post');
   $('btn-export').onclick = exportLog;
   // Hands-free friendly: Space starts / stops a set from across the room (e.g. with a remote).
   window.addEventListener('keydown', (e) => {
@@ -341,6 +362,7 @@ function bindControls() {
 }
 
 function onMainButton() {
+  if (qn) return; // answer the questions on screen first
   if (state.phase === 'recording') { endSet('button'); return; }
   if (state.phase === 'positioning' || state.phase === 'countdown') { speechSynthesis.cancel(); state.phase = 'idle'; showStageMsg(''); updateStartButton(); syncDemo(); return; }
   if (state.phase === 'review' && state.lastDecision) {
@@ -350,6 +372,7 @@ function onMainButton() {
       const i = state.card.exercises.indexOf(state.exercise);
       const next = state.card.exercises.slice(i + 1).find((e) => (state.sets[e] ?? 0) < setsGoal(e));
       if (next) { selectExercise(next); return; }
+      if (!state.post) { openQuestionnaire('post'); return; }
       say('That is everything for today. Well done.', true);
       return;
     }
@@ -362,7 +385,10 @@ function updateStartButton() {
   const b = $<HTMLButtonElement>('btn-start');
   b.classList.toggle('stop', state.phase === 'recording');
   b.disabled = false;
+  syncFinishButton();
   if (restWeek()) { b.textContent = 'Nothing to coach this week'; b.disabled = true; return; }
+  if (blockedToday()) { b.textContent = 'Session on hold today'; b.disabled = true; return; }
+  if (!state.pre && state.phase === 'idle') { b.textContent = 'Start: 4 quick questions first'; return; }
   if (state.phase === 'recording') b.textContent = 'Stop set';
   else if (state.phase === 'positioning' || state.phase === 'countdown') b.textContent = 'Cancel';
   else if (state.phase === 'review' && state.lastDecision) {
@@ -385,7 +411,8 @@ function showStageMsg(html: string) {
 }
 
 async function startSet() {
-  if (restWeek()) return;
+  if (restWeek() || blockedToday()) return;
+  if (!state.pre) { openQuestionnaire('pre'); return; }
   // This phase's movement arc (e.g. short-arc or 90°–45° knee extension) drives rep counting.
   const ex = exerciseForPhase(EXERCISES[state.exercise], entryNow(state.exercise));
   // 1. Wait, hands-free, until the patient is in position.
@@ -434,16 +461,17 @@ async function startSet() {
     onRep: (rep) => {
       const n = rep.index + 1;
       state.lastRepAt = performance.now();
+      dash.setHold(0);
       dash.addRep(repPoint(p, rep, n), performance.now());
       if (cues) speak(cues.rep(n, rep, rep.tEnd), true);
       if (countRule?.min_reps && n >= countRule.min_reps) endSet('target reached');
     },
     onNewPeak: (repIdx) => state.keyframes.set(repIdx, { raw: snapshot(false), overlay: snapshot(true) }),
   });
-  cues = new CueEngine({ exercise: ex, rules: p.rules, targets: state.targets, side: state.card.operated_side, minReps: countRule?.min_reps });
+  cues = new CueEngine({ exercise: ex, rules: p.rules, targets: state.targets, side: state.card.operated_side, minReps: countRule?.min_reps, holdS: holdGoal(p) });
   const tp = state.targets.find((t) => t.measure === ex.primary);
   const lim = p.rules.find((r) => r.severity === 'safety' && r.measure === ex.primary && r.limit_deg !== undefined)?.limit_deg;
-  dash.reset({ minReps: countRule?.min_reps, measure: ex.primary, stat: tp?.stat ?? 'max', target: tp?.value, limit: lim }, performance.now());
+  dash.reset({ minReps: countRule?.min_reps, measure: ex.primary, stat: tp?.stat ?? 'max', target: tp?.value, limit: lim, holdGoal: holdGoal(p) }, performance.now());
   state.setStartedAt = state.lastRepAt = performance.now();
   state.phase = 'recording'; updateStartButton(); syncDemo();
   say('Go.', true);
@@ -452,6 +480,7 @@ async function startSet() {
 async function endSet(_why: string) {
   if (!recording() || !state.recorder) return;
   state.phase = 'review';
+  dash.setHold(0);
   dash.stop(performance.now());
   const reps = state.recorder.reps;
   state.lastReps = reps;
@@ -508,6 +537,7 @@ function explanation(): string {
     ex.cue ? `Tip: ${ex.cue}` : '',
     setupText(ex.setup, state.card.surgery),
     tp ? `Aim for the green outline: ${tp.stat === 'min' && tp.value === 0 ? 'straighten your knee fully' : `about ${tp.value} degrees of ${WORD[tp.measure]}`}.` : '',
+    holdGoal() ? `Hold each repetition at the end for ${holdGoal() === 1 ? 'one second' : `${holdGoal()} seconds`}. A timer on the screen shows your hold.` : '',
   ];
   // Speech-friendly: "°" → "degrees", "–" → "to", "lb" → "pounds", quotes dropped.
   return parts.filter(Boolean).join(' ')
@@ -530,6 +560,7 @@ function setRecord(p: CompiledProtocol, ev: Evaluation, d: Decision, reps: RepSu
     exercise: state.exercise, exerciseLabel: ex.label, measure: WORD[ex.primary], stat, reps: reps.length,
     repsGoal: p.rules.find((r) => r.type === 'count_target')?.min_reps, setsGoal: setsGoal(),
     peaks, target: tp?.value, limit: lim, verdict: ev.overall, action: d.action, instruction: d.instruction,
+    holdGoal: holdGoal(p), holds: reps.map((r) => r.holdS ?? 0),
     flags: ev.rows.filter((r) => r.status !== 'pass' && r.status !== 'ask' && r.type !== 'count_target').map((r) => ({ text: r.text, status: r.status, measured: r.measured_deg, limit: r.limit_deg, severity: r.severity })),
     feedback, checkins: {},
   };
@@ -566,7 +597,118 @@ function repPoint(p: CompiledProtocol, rep: RepSummary, n: number) {
     : rows.some((r) => r.status === 'uncertain' || r.status === 'not_measured') ? 'uncertain' : 'pass';
   const peak = s && Number.isFinite(s.value) ? s.value : 0;
   const reached = !!tp && (tp.stat === 'min' ? peak <= tp.value + 5 : peak >= tp.value - 5);
-  return { n, peak, delta: s?.delta.delta ?? 0, status, seconds: (rep.tEnd * 1000 - state.setStartedAt) / 1000, reachedTarget: reached };
+  const hg = holdGoal(p);
+  return { n, peak, delta: s?.delta.delta ?? 0, status, seconds: (rep.tEnd * 1000 - state.setStartedAt) / 1000, reachedTarget: reached, hold: rep.holdS, held: !!hg && (rep.holdS ?? 0) >= hg - HOLD_GRACE_S };
+}
+
+// ---------------------------------------------------------------- questionnaire
+// Pre-session screening before the first set of the day, post-session feedback at the end.
+// One question at a time on the stage; the answers and the decision are saved for the report.
+let qn: { part: Part; i: number; answers: Answers } | null = null;
+
+function loadQuestionnaires() {
+  const day = simDayKey();
+  state.pre = findResponse('pre', day, state.card.card_id) ?? null;
+  state.post = findResponse('post', day, state.card.card_id) ?? null;
+  applyPre();
+  qn = null;
+  if (restWeek()) return;
+  if (blockedToday()) qn = { part: 'pre', i: QUESTIONS.pre.length, answers: state.pre!.answers }; // keep the hold message on screen
+  else if (!state.pre) qn = { part: 'pre', i: 0, answers: {} };
+  if (qn) renderQn(false);
+}
+
+const blockedToday = () => !!state.pre && (state.pre.outcome.action === 'halt' || state.pre.outcome.action === 'hold');
+
+/** 24-hour flare: today's reps drop to the previous phase's dose (own plan only). */
+function applyPre() {
+  state.regressed = state.pre?.outcome.action === 'regress';
+  if (!MY_CARD || !THERAPY) return;
+  MY_CARD.overrides = MY_CARD.overrides.filter((o) => !/^ph_.*_reps$/.test(o.id));
+  if (state.regressed) for (const e of THERAPY.exercises) MY_CARD.overrides.push({ id: `ph_${e}_reps`, min_reps: doseFor(THERAPY.id, e, doseWeek()).reps });
+}
+
+function syncFinishButton() {
+  const any = Object.values(state.sets).some((n) => n > 0);
+  $('btn-finish').hidden = restWeek() || !!qn || !state.pre || blockedToday() || !!state.post || !any || (state.phase !== 'idle' && state.phase !== 'review');
+}
+
+function openQuestionnaire(part: Part) {
+  if (state.phase !== 'idle' && state.phase !== 'review') return;
+  qn = { part, i: 0, answers: {} };
+  renderQn();
+}
+
+function closeQn() {
+  qn = null;
+  renderRestPanel();
+  updateStartButton();
+}
+
+function renderQn(speak = true) {
+  if (!qn) return;
+  renderRestPanel(); // hides the camera stage while the questions are shown
+  const box = $('qn');
+  const qs = QUESTIONS[qn.part];
+  const head = `<p class="eyebrow">${qn.part === 'pre' ? 'Before you start' : 'After your session'}</p>`;
+  if (qn.i >= qs.length) { renderQnOutcome(box, head, speak); return; }
+  const q = qs[qn.i];
+  const chosen = qn.answers[q.id] ?? [];
+  box.innerHTML = `${head}
+    <div class="qn-progress"><span>Question ${qn.i + 1} of ${qs.length}</span><span class="qn-dots">${qs.map((_, k) => `<i class="${k < qn!.i ? 'done' : k === qn!.i ? 'now' : ''}"></i>`).join('')}</span></div>
+    <h3 class="qn-q">${esc(q.text)}</h3>
+    ${q.multi ? '<p class="qn-hint">Choose all that apply, then press Next.</p>' : ''}
+    <div class="qn-options">${q.options.map((o) => `<button type="button" class="qn-opt${chosen.includes(o.id) ? ' chosen' : ''}" data-id="${o.id}" aria-pressed="${chosen.includes(o.id)}"><span class="qn-letter">${o.id}</span><span class="qn-text"><b>${esc(o.label)}</b>${o.detail ? `<small>${esc(o.detail)}</small>` : ''}</span></button>`).join('')}</div>
+    <div class="qn-nav"><button type="button" class="link" id="qn-back"${qn.i === 0 ? ' disabled' : ''}>← Back</button>${q.multi ? `<button type="button" class="primary" id="qn-next"${chosen.length ? '' : ' disabled'}>Next →</button>` : ''}</div>`;
+  box.querySelectorAll<HTMLButtonElement>('.qn-opt').forEach((b) => (b.onclick = () => {
+    if (!qn) return;
+    const id = b.dataset.id!;
+    if (q.multi) {
+      const cur = new Set(qn.answers[q.id] ?? []);
+      if (cur.has(id)) cur.delete(id); else cur.add(id);
+      qn.answers[q.id] = q.options.map((o) => o.id).filter((x) => cur.has(x));
+      renderQn(false);
+    } else {
+      qn.answers[q.id] = [id];
+      box.querySelectorAll('.qn-opt').forEach((x) => x.classList.toggle('chosen', x === b));
+      setTimeout(() => { if (qn) { qn.i++; renderQn(); } }, 250); // brief confirmation, then the next question
+    }
+  }));
+  const back = box.querySelector<HTMLButtonElement>('#qn-back');
+  if (back) back.onclick = () => { if (qn && qn.i > 0) { qn.i--; renderQn(); } };
+  const next = box.querySelector<HTMLButtonElement>('#qn-next');
+  if (next) next.onclick = () => { if (qn) { qn.i++; renderQn(); } };
+  if (speak) say(q.text, true);
+}
+
+function renderQnOutcome(box: HTMLElement, head: string, speak: boolean) {
+  const part = qn!.part, answers = qn!.answers;
+  const saved = part === 'pre' ? state.pre : state.post;
+  // Save once per completed questionnaire (re-showing a saved outcome doesn't save again).
+  let resp = saved && saved.answers === answers ? saved : null;
+  if (!resp) {
+    const rpe = rpeFor(state.card === MY_CARD && MY_PLAN ? MY_PLAN.week : state.card.post_op_week).range;
+    const unsafe = loadRecords().filter((r) => r.day === simDayKey() && r.plan.id === state.card.card_id && r.verdict === 'unsafe').length;
+    const outcome = part === 'pre' ? preOutcome(answers) : postOutcome(answers, rpe, unsafe);
+    const now = simNow();
+    resp = { id: `${now.getTime()}-${part}`, part, t: now.toISOString(), day: simDayKey(now), plan: { id: state.card.card_id, title: planTitle(state.card).title }, answers, outcome };
+    saveResponse(resp);
+    state.log.push({ t: resp.t, questionnaire: resp });
+    if (part === 'pre') { state.pre = resp; applyPre(); renderPlan(); } else state.post = resp;
+  }
+  const o = resp.outcome;
+  const tone = o.action === 'halt' || o.action === 'hold' || o.action === 'reduce' ? 'bad' : o.action === 'regress' || o.action === 'caution' || o.action === 'hold_load' ? 'warn' : 'good';
+  const blocked = part === 'pre' && (o.action === 'halt' || o.action === 'hold');
+  box.innerHTML = `${head}
+    <div class="qn-outcome tone-${tone}"><h3>${esc(o.title)}</h3><ul>${o.messages.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
+      ${blocked ? '<p class="qn-saved">Your answers are saved in today\'s session report for your care team.</p>' : '<p class="qn-saved">Saved in today\'s session report.</p>'}</div>
+    <div class="qn-nav"><button type="button" class="link" id="qn-redo">Change my answers</button>
+      ${blocked ? '' : `<button type="button" class="primary" id="qn-done">${part === 'pre' ? 'Start exercises →' : 'Done'}</button>`}</div>`;
+  box.querySelector<HTMLButtonElement>('#qn-redo')!.onclick = () => { qn = { part, i: 0, answers: { ...answers } }; if (part === 'pre') { state.pre = null; applyPre(); } else state.post = null; renderPlan(); renderQn(); };
+  const done = box.querySelector<HTMLButtonElement>('#qn-done');
+  if (done) done.onclick = () => { closeQn(); if (part === 'pre') void startSet(); else say('Well done today. Rest well.', true); };
+  updateStartButton();
+  if (speak) say(`${o.title} ${o.messages[0] ?? ''}`, true);
 }
 
 // ---------------------------------------------------------------- frame loop
@@ -639,6 +781,7 @@ function loop() {
     if (ls === 'bad') state.glowBadUntil = now + 400;
     setFeedback(now < state.glowBadUntil ? 'bad' : ls === 'none' ? 'none' : 'good', state.viewClear);
     dash.tick(now);
+    dash.setHold(fs.repActive ? fs.holdS : 0);
     labels = ex.tracked.map((m) => {
       const f = fs.filtered[key(m, MEASURES[m].axial ? 'left' : side)];
       return f ? { measure: m, side, value: f.value, delta: f.delta.delta, color: f.delta.hardAbstain ? '#fbbf24' : '#ffffff' } : null;

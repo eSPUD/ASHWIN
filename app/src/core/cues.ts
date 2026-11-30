@@ -6,21 +6,24 @@ import { MEASURES, MeasureId, MeasureKey, Side, key } from './kinematics';
 import { ActiveRule } from './protocol';
 import { FrameState, RepSummary } from './recorder';
 import { TargetAngle } from './target';
+import { HOLD_GRACE_S } from './rules';
 
 export type CueId =
   | 'safety_over' | 'view_turn' | 'view_visible' | 'safety_near' | 'form'
-  | 'target_hit' | 'count' | 'last_one' | 'undershoot' | 'pace';
+  | 'target_hit' | 'hold' | 'hold_done' | 'count' | 'last_one' | 'undershoot' | 'pace';
 
 export interface Cue { id: CueId; text: string; priority: number; interrupt: boolean }
 
 const PRIORITY: Record<CueId, number> = {
   safety_over: 100, view_turn: 80, view_visible: 80, safety_near: 70, form: 60,
-  last_one: 45, target_hit: 40, count: 30, undershoot: 20, pace: 10,
+  last_one: 45, hold: 42, target_hit: 40, hold_done: 35, count: 30, undershoot: 20, pace: 10,
 };
 const COOLDOWN_S: Record<CueId, number> = {
   safety_over: 3, view_turn: 6, view_visible: 6, safety_near: 4, form: 6,
-  last_one: 0, target_hit: 4, count: 0, undershoot: 8, pace: 10,
+  last_one: 0, hold: 2, target_hit: 4, hold_done: 2, count: 0, undershoot: 8, pace: 10,
 };
+/** Say "hold it" once the patient has paused this long at the end of the range (s). */
+export const HOLD_PROMPT_S = 0.4;
 /** Minimum silence between non-interrupting cues (s). */
 export const GLOBAL_GAP_S = 1.8;
 /** A view or pace problem must persist this long before it is mentioned (s). */
@@ -34,6 +37,8 @@ export interface CueOptions {
   targets: TargetAngle[];
   side: Side;
   minReps?: number;
+  /** Seconds to hold the end position each rep ("time at position"). */
+  holdS?: number;
 }
 
 export class CueEngine {
@@ -120,19 +125,27 @@ export class CueEngine {
     if (this.persisted('jitter', prim?.delta.dominant === 'jitter', t)) cands.push({ id: 'pace', text: 'Nice and slow.' });
 
     // Target reached (once per rep, and only if no limit is being approached).
+    const need = this.o.holdS ?? 0;
+    const safe = !cands.some((c) => c.id.startsWith('safety'));
     const tgt = this.o.targets.find((x) => x.measure === ex.primary);
-    if (tgt && prim && fs.repActive && !this.perRep.has('target_hit') && !cands.some((c) => c.id.startsWith('safety'))) {
+    if (tgt && prim && fs.repActive && !this.perRep.has('target_hit') && safe) {
       const reached = tgt.stat === 'max' ? prim.value >= tgt.value - 5 : prim.value <= tgt.value + 5;
-      if (reached) cands.push({ id: 'target_hit', text: "Good, that's the spot." });
+      if (reached) cands.push({ id: 'target_hit', text: need ? "That's the spot. Hold it." : "Good, that's the spot." });
+    }
+    // Time at position: prompt the hold at the end of the range, then release it when done.
+    if (need && fs.repActive && safe) {
+      if (fs.holdS >= HOLD_PROMPT_S && fs.holdS < need && !this.perRep.has('hold') && !this.perRep.has('target_hit')) cands.push({ id: 'hold', text: 'Hold it there.' });
+      if (need >= 2 && fs.holdS >= need && !this.perRep.has('hold_done')) cands.push({ id: 'hold_done', text: 'And relax.' });
     }
 
     const c = this.choose(cands, t);
-    if (c && (c.id === 'safety_near' || c.id === 'target_hit')) this.perRep.add(c.id);
+    if (c && (c.id === 'safety_near' || c.id === 'target_hit' || c.id === 'hold' || c.id === 'hold_done')) this.perRep.add(c.id);
+    if (c?.id === 'target_hit' && need) this.perRep.add('hold');
     return c;
   }
 
   /** Called when a repetition completes: the count, plus a nudge if the rep fell short. */
-  rep(count: number, _rep: RepSummary, t: number): Cue | null {
+  rep(count: number, rep: RepSummary, t: number): Cue | null {
     const min = this.o.minReps;
     const n = NUM[count] ?? String(count);
     let id: CueId = 'count';
@@ -142,8 +155,11 @@ export class CueEngine {
     const tgt = this.o.targets.find((x) => x.measure === this.o.exercise.primary);
     const short = tgt?.stat === 'max' && Number.isFinite(this.repPeak) && this.repPeak < tgt.value - 10
       && !this.perRep.has('target_hit') && !this.perRep.has('safety_near');
-    if (short && t - (this.lastById.get('undershoot') ?? -Infinity) >= COOLDOWN_S.undershoot) {
-      text = `${text.endsWith('.') ? text : text + '.'} ${this.words().under}`;
+    const need = this.o.holdS ?? 0;
+    const quick = need > 0 && rep.holdS !== undefined && rep.holdS < need - HOLD_GRACE_S;
+    if ((short || quick) && t - (this.lastById.get('undershoot') ?? -Infinity) >= COOLDOWN_S.undershoot) {
+      const nudge = short ? this.words().under : `Hold ${need === 1 ? 'one second' : `${need} seconds`} at the end.`;
+      text = `${text.endsWith('.') ? text : text + '.'} ${nudge}`;
       this.lastById.set('undershoot', t);
     }
     this.perRep.clear();

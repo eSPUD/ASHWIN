@@ -1,7 +1,8 @@
 // Session report for the care team. Every completed set is saved on the device as a compact
 // record; the report summarises a day's sets: adherence, safety events, uncertain readings,
 // pain check-ins, and per-exercise peak angles vs targets and limits. Pure and testable.
-import { Verdict } from './rules';
+import { HOLD_GRACE_S, Verdict } from './rules';
+import { QResponse, QUESTIONS, answerText } from './questionnaire';
 
 export interface SetRecord {
   id: string;
@@ -16,6 +17,9 @@ export interface SetRecord {
   repsGoal?: number;
   setsGoal: number;
   peaks: { value: number; delta: number }[]; // per rep, on the primary measure
+  /** Time at position: seconds required, and seconds held at the end of the range per rep. */
+  holdGoal?: number;
+  holds?: number[];
   target?: number;
   limit?: number;
   verdict: Verdict;
@@ -51,7 +55,12 @@ export interface ExerciseSummary {
   sets: number; setsGoal: number; reps: number; repsGoal?: number;
   best?: number; worst?: number; target?: number; limit?: number;
   safeSets: number; unsafeSets: number; uncertainSets: number;
+  /** Reps held at the end position for the required time, out of reps timed. */
+  holdGoal?: number; heldReps: number; timedReps: number;
 }
+
+/** Reps in a set held long enough at the end position. */
+export const heldCount = (r: SetRecord) => (r.holdGoal ? (r.holds ?? []).filter((h) => h >= r.holdGoal! - HOLD_GRACE_S).length : 0);
 
 export interface Report {
   day: string; plan: SetRecord['plan'] | null; records: SetRecord[];
@@ -61,10 +70,14 @@ export interface Report {
   otherAnswers: { question: string; answer: string; t: string }[];
   exercises: ExerciseSummary[];
   firstAt?: string; lastAt?: string;
+  /** Pre- and post-session questionnaire answers for the day and plan. */
+  pre?: QResponse; post?: QResponse;
 }
 
 /** Summarise one day's sets for one plan. `prescribed` = exercises in the plan and their set goal. */
-export function buildReport(records: SetRecord[], day: string, planId?: string, prescribed?: { exercise: string; label: string; setsGoal: number }[]): Report {
+export function buildReport(records: SetRecord[], day: string, planId?: string, prescribed?: { exercise: string; label: string; setsGoal: number }[], responses: QResponse[] = []): Report {
+  const resp = (part: 'pre' | 'post') => responses.filter((q) => q.part === part && q.day === day && (!planId || q.plan.id === planId)).at(-1);
+  const pre = resp('pre'), post = resp('post');
   const recs = records.filter((r) => r.day === day && (!planId || r.plan.id === planId)).sort((a, b) => a.t.localeCompare(b.t));
   const byEx = new Map<string, SetRecord[]>();
   for (const r of recs) byEx.set(r.exercise, [...(byEx.get(r.exercise) ?? []), r]);
@@ -83,6 +96,7 @@ export function buildReport(records: SetRecord[], day: string, planId?: string, 
       safeSets: rs.filter((r) => r.verdict === 'on_track' || r.verdict === 'needs_work').length,
       unsafeSets: rs.filter((r) => r.verdict === 'unsafe').length,
       uncertainSets: rs.filter((r) => r.verdict === 'uncertain').length,
+      holdGoal: rs.at(-1)?.holdGoal, heldReps: rs.reduce((a, r) => a + heldCount(r), 0), timedReps: rs.reduce((a, r) => a + (r.holdGoal ? (r.holds ?? []).length : 0), 0),
     };
   });
   const setsPrescribed = exercises.reduce((a, e) => a + e.setsGoal, 0);
@@ -96,12 +110,12 @@ export function buildReport(records: SetRecord[], day: string, planId?: string, 
   };
   const otherAnswers = recs.flatMap((r) => Object.entries(r.checkins).filter(([k]) => !/pain/.test(k)).map(([k, v]) => ({ question: k, answer: v, t: r.t })));
   return {
-    day, plan: recs.at(-1)?.plan ?? null, records: recs,
+    day, plan: recs.at(-1)?.plan ?? (pre ?? post ? { id: (pre ?? post)!.plan.id, title: (pre ?? post)!.plan.title, detail: '', surgery: '', week: 0, mine: false } : null), records: recs,
     setsDone, setsPrescribed, adherence: setsPrescribed ? setsDone / setsPrescribed : 0,
     totalReps: recs.reduce((a, r) => a + r.reps, 0),
     unsafe: recs.filter((r) => r.verdict === 'unsafe'), uncertain: recs.filter((r) => r.verdict === 'uncertain'),
     escalations: recs.filter((r) => r.action === 'escalate' || r.action === 'flag').length,
-    pain, otherAnswers, exercises, firstAt: recs[0]?.t, lastAt: recs.at(-1)?.t,
+    pain, otherAnswers, exercises, firstAt: recs[0]?.t ?? pre?.t, lastAt: recs.at(-1)?.t ?? post?.t ?? pre?.t, pre, post,
   };
 }
 
@@ -119,8 +133,14 @@ export function reportText(r: Report): string {
     `Pain check-ins: none/mild ${r.pain.none}, moderate ${r.pain.moderate}, severe ${r.pain.severe}.`,
     '',
     'By exercise:',
-    ...r.exercises.map((e) => `- ${e.label}: ${e.sets}/${e.setsGoal} sets, ${e.reps} reps; ${e.stat === 'min' ? 'straightest' : 'best'} ${e.measure} ${r0(e.best)}${e.target !== undefined ? ` (target ${r0(e.target)})` : ''}${e.limit !== undefined ? `, limit ${r0(e.limit)}` : ''}.`),
+    ...r.exercises.map((e) => `- ${e.label}: ${e.sets}/${e.setsGoal} sets, ${e.reps} reps; ${e.stat === 'min' ? 'straightest' : 'best'} ${e.measure} ${r0(e.best)}${e.target !== undefined ? ` (target ${r0(e.target)})` : ''}${e.limit !== undefined ? `, limit ${r0(e.limit)}` : ''}${e.holdGoal && e.timedReps ? `; held ${e.holdGoal} s at end position in ${e.heldReps}/${e.timedReps} reps` : ''}.`),
   ];
+  for (const q of [r.pre, r.post]) {
+    if (!q) continue;
+    lines.push('', `${q.part === 'pre' ? 'Pre-session questionnaire' : 'Post-session questionnaire'} (${time(q.t)}): ${q.outcome.title}`);
+    for (const qq of QUESTIONS[q.part]) lines.push(`- ${qq.title}: ${answerText(qq, q.answers[qq.id])}`);
+    for (const m of q.outcome.messages) lines.push(`  > ${m}`);
+  }
   if (r.unsafe.length) {
     lines.push('', 'Precaution events:');
     for (const s of r.unsafe) for (const f of s.flags.filter((x) => x.severity === 'safety' && x.status === 'fail')) lines.push(`- ${time(s.t)} ${s.exerciseLabel}: ${f.text} (measured ~${r0(f.measured)}, limit ${r0(f.limit)})`);

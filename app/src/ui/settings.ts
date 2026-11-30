@@ -16,7 +16,7 @@ import { Demo, mountDemo } from './demo3d';
 // 3D exercise demos in the cards; disposed before every re-render (one WebGL context each).
 let demos: Demo[] = [];
 const demoTargets = new Map<string, ReturnType<typeof targetAngles>>();
-import { CLINICAL_NOTE, CLINICAL_RULES, DOSAGE, EXIT_CRITERIA, KEY_PRECAUTIONS, PHASES, RED_FLAGS, doseFor, doseLabel, entryFor, phaseLabel, rpeFor } from '../core/progression';
+import { CLINICAL_NOTE, CLINICAL_RULES, DOSAGE, EXIT_CRITERIA, KEY_PRECAUTIONS, PHASES, RED_FLAGS, doseFor, doseLabel, entryFor, holdFor, phaseLabel, rpeFor } from '../core/progression';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -163,6 +163,7 @@ function render() {
         <ol class="ex-steps">${(ex.steps ?? []).map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
         <dl class="ex-facts">
           <dt>This week's dose</dt><dd>${esc(doseLabel(d))}</dd>
+          <dt>Time at position</dt><dd>Hold the end of each rep for ${holdFor(t.id, e, plan.week)} s</dd>
           <dt>This week's target</dt><dd>${esc(tgtText || '—')}</dd>
           ${ex.cue ? `<dt>Form cue</dt><dd>${esc(ex.cue)}</dd>` : ''}
           ${ex.watch ? `<dt>Watch for</dt><dd class="warn">${esc(ex.watch)}</dd>` : ''}

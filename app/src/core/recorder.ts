@@ -17,6 +17,8 @@ export interface Extremes {
 export interface RepSummary {
   index: number; tStart: number; tEnd: number;
   extremes: Partial<Record<MeasureKey, Extremes>>;
+  /** Longest time (s) the primary angle was held still at the end of its range in this rep. */
+  holdS?: number;
 }
 
 export interface FrameInput {
@@ -30,6 +32,8 @@ export interface FrameState {
   filtered: Partial<Record<MeasureKey, { value: number; delta: DeltaResult; vis: number; oop: number }>>;
   repActive: boolean;
   primaryValue: number;
+  /** Seconds held still at the end of the range so far (0 when moving or not at end range). */
+  holdS: number;
 }
 
 class Tracker {
@@ -60,6 +64,44 @@ class Tracker {
     const nan: Sample = { value: NaN, delta: s.delta, t: s.t };
     this.ex = { max: nan, min: nan, maxUpper: nan, maxLower: nan, minUpper: nan, minLower: nan, n: 1, nHard: 1, hardCauses: { [s.delta.hardAbstain!]: 1 } };
   }
+}
+
+/**
+ * "Time at position": how long the primary angle stays at the end of the rep's range. A frame
+ * counts while the angle is within a small window (4°, or 10% of the excursion for large
+ * movements) of the deepest or highest point reached so far. Only stretches at the rep's final
+ * end point count, so a pause partway through the movement isn't a hold, and the clock restarts
+ * while the angle is still moving deeper (by more than the window).
+ */
+export class HoldTimer {
+  private peak = NaN;
+  private segStart = NaN; private segEnd = NaN; private segTop = NaN; private segFrom = NaN;
+  private segs: { dur: number; top: number }[] = [];
+  /** Seconds held so far in the current stretch (0 when away from the end of the range). */
+  current = 0;
+  constructor(private direction: 'up' | 'down', private rest: number) {}
+  private tol(v: number) { return Math.max(4, 0.1 * Math.abs(v - this.rest)); }
+  push(v: number, t: number): number {
+    if (!Number.isFinite(v)) { this.close(); return (this.current = 0); }
+    if (!Number.isFinite(this.peak) || (this.direction === 'up' ? v > this.peak : v < this.peak)) this.peak = v;
+    if (Math.abs(v - this.peak) > this.tol(this.peak)) { this.close(); return (this.current = 0); }
+    // Still moving towards the end of the range (the peak has moved on): start the hold again.
+    if (Number.isFinite(this.segStart) && Math.abs(this.peak - this.segFrom) > this.tol(this.peak)) this.close();
+    if (!Number.isFinite(this.segStart)) { this.segStart = t; this.segFrom = this.peak; }
+    this.segEnd = t; this.segTop = this.peak;
+    return (this.current = t - this.segStart);
+  }
+  private close() {
+    if (Number.isFinite(this.segStart)) this.segs.push({ dur: this.segEnd - this.segStart, top: this.segTop });
+    this.segStart = NaN;
+  }
+  /** Longest hold at the rep's final end point (s). */
+  get best(): number {
+    const open = Number.isFinite(this.segStart) ? [{ dur: this.segEnd - this.segStart, top: this.segTop }] : [];
+    const tol = this.tol(this.peak);
+    return Math.max(0, ...[...this.segs, ...open].filter((s) => Math.abs(s.top - this.peak) <= tol).map((s) => s.dur));
+  }
+  reset() { this.peak = NaN; this.segStart = NaN; this.segs = []; this.current = 0; }
 }
 
 /** Frames in the running median used for rep peaks (tolerates glitches up to 2 frames long). */
@@ -94,9 +136,11 @@ export class SetRecorder {
   private windowStart: number | null = null;
   private peak = NaN;
   private model: DeltaModel;
+  private hold: HoldTimer;
 
   constructor(private o: RecorderOptions) {
     this.model = o.deltaModel ?? SEED_MODEL;
+    this.hold = new HoldTimer(o.exercise.direction, o.exercise.exit);
   }
 
   private keys(): MeasureKey[] {
@@ -110,7 +154,7 @@ export class SetRecorder {
 
   push(f: FrameInput): FrameState {
     if (this.windowStart === null) this.windowStart = f.t;
-    const state: FrameState = { t: f.t, filtered: {}, repActive: this.active, primaryValue: NaN };
+    const state: FrameState = { t: f.t, filtered: {}, repActive: this.active, primaryValue: NaN, holdS: 0 };
     for (const k of this.keys()) {
       const raw = f.measures[k];
       const measure = k.split(':')[0] as MeasureId;
@@ -139,11 +183,11 @@ export class SetRecorder {
       state.filtered[k] = { value: val, delta: d, vis: raw.vis, oop };
     }
 
-    if (this.o.externalSegmentation) return state;
     const ex = this.o.exercise;
     const pk = MEASURES[ex.primary].axial ? key(ex.primary, 'left') : key(ex.primary, this.o.primarySide);
     const p = state.filtered[pk]?.value ?? NaN;
     state.primaryValue = p;
+    if (this.o.externalSegmentation) { state.holdS = this.hold.push(p, f.t); return state; }
     if (Number.isFinite(p)) {
       const beyond = (x: number, thr: number) => (ex.direction === 'up' ? x > thr : x < thr);
       if (!this.active && beyond(p, ex.enter)) {
@@ -155,9 +199,11 @@ export class SetRecorder {
         if (back) {
           this.active = false;
           if (f.t - this.activeSince >= ex.minActiveSec) this.closeRep(f.t);
+          else this.hold.reset();
         }
       }
     }
+    if (this.active) state.holdS = this.hold.push(p, f.t);
     state.repActive = this.active;
     return state;
   }
@@ -166,6 +212,7 @@ export class SetRecorder {
   beginRep(t: number) {
     this.trackers = new Map([...this.trackers.keys()].map((k) => [k, new Tracker()]));
     this.windowStart = t;
+    this.hold.reset();
   }
 
   /** External segmentation: close the current repetition at time t. */
@@ -177,7 +224,8 @@ export class SetRecorder {
   private closeRep(t: number) {
     const extremes: RepSummary['extremes'] = {};
     for (const [k, tr] of this.trackers) if (tr.ex) extremes[k] = tr.ex;
-    const rep: RepSummary = { index: this.reps.length, tStart: this.windowStart ?? t, tEnd: t, extremes };
+    const rep: RepSummary = { index: this.reps.length, tStart: this.windowStart ?? t, tEnd: t, extremes, holdS: Math.round(this.hold.best * 10) / 10 };
+    this.hold.reset();
     this.reps.push(rep);
     this.trackers = new Map([...this.trackers.keys()].map((k) => [k, new Tracker()]));
     this.windowStart = t;
