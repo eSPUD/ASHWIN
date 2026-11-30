@@ -1,0 +1,62 @@
+chips: pose: full · GPU | 16 / 30 fps | view: side needed · off by 8° | AI: qwen3.5:4b (local)
+pre questionnaire: You're ready to start. Thanks. Your exercises are ready below. Saved in today's session report.
+reps: 3 | coach said: Three reps done. Hold one second at the end. Rest for ten seconds.
+result:  Please stop. A precaution was crossed. Please ease off: your knee flexion reached about 112 degrees, past your 90 degree limit. Stop this exercise and let your physiotherapist know. ✕Your knee bend went past your 90° limit (about 112°).•Hold the end position a little longer: 1 second each rep (0 of 3 reps were long enough).✓Good posture: you kept your body lean under 45°.•3 of 10 repetitions. Your knee flexion exceeded your 90 degree limit. Stop this exercise and let your physiotherapist know. How much pain did you have during this set? None or mild 0–4Moderate 5–6Severe 7–10
+spoken:
+  2.5s Before we start, please fill in four quick questions on the screen.
+  2.5s Your answers keep today's session safe.
+  2.5s Question one.
+  2.5s How are you feeling overall, and have you noticed any new symptoms since your last session?
+  3.0s Before we start, please fill in four quick questions on the screen.
+  3.0s Your answers keep today's session safe.
+  3.0s Question one.
+  3.0s How are you feeling overall, and have you noticed any new symptoms since your last session?
+  4.1s What is your resting pain level right now in the operated area, before warming up?
+  5.1s How did your operated joint respond in the 24 hours after your last exercise session?
+  6.0s Before starting today's exercises, which of these applies to you?
+  7.0s You're ready to start.
+  7.0s Thanks.
+  7.0s Your exercises are ready below.
+  8.0s Next exercise: Squat.
+  8.0s Tip: Start with a slight hip hinge, keep your knees over your 2nd and 3rd toes, and keep your back neutral.
+  8.0s Stand side-on to the camera, operated leg nearest the lens, whole body in frame.
+  8.0s Aim for the green outline: about 82 degrees of knee bend.
+  8.0s Hold each repetition at the end for one second.
+  8.0s A timer on the screen shows your hold.
+  31.3s Now get into position.
+  32.9s Three
+  33.8s Two
+  34.7s One
+  35.6s Go.
+  37.7s That's the spot.
+  37.7s Hold it.
+  38.3s Too deep.
+  38.3s Come back up.
+  39.4s One rep done.
+  39.4s Hold one second at the end.
+  39.4s Rest for ten seconds.
+  49.4s Next rep.
+  49.4s Go.
+  51.2s That's the spot.
+  51.2s Hold it.
+  51.8s Too deep.
+  51.8s Come back up.
+  53.2s Two reps done.
+  53.2s Hold one second at the end.
+  53.2s Rest for ten seconds.
+  63.2s Next rep.
+  63.2s Go.
+  64.2s Too deep.
+  64.2s Come back up.
+  65.5s Three reps done.
+  65.5s Hold one second at the end.
+  65.5s Rest for ten seconds.
+  66.3s Please ease off: your knee flexion reached about 112 degrees, past your 90 degree limit.
+  66.3s Stop this exercise and let your physiotherapist know.
+  73.8s Your knee flexion exceeded your 90 degree limit.
+  73.8s Stop this exercise and let your physiotherapist know.
+  73.8s How much pain did you have during this set?
+post questionnaire: Next time: stay at this level. The camera saw a precaution crossed in 1 set today: stay at this level until your physiotherapist has reviewed it. Saved in today's session report.
+spoken (post): 75.2s Before you finish, please fill in four quick questions on the screen about today's session. | 75.2s What was the highest pain you felt while doing today's exercises?
+report questionnaire: Before the session · 19:09You're ready to start.New symptomsFeeling well; the incision is clean, dry and healing as expected.Pain at rest0–2 out of 10 No pain or a minimal background ache.After your last sessionFelt better or looser; no extra swelling or stiffness.Precautions and medicationI know my current precautions, and I haven't taken pain medication in the last 2 hours.After the session · 19
+report sets:  19:10Squat (mini squat)3/10112° ± 17°0/3 ≥ 1 s✕ Precaution crossedflag— 

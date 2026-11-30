@@ -11,6 +11,7 @@ import { ReviewDraft, reviewWeek } from '../core/agents/reviewer';
 import { pickModel } from '../core/agents/llm';
 import { weekFacts } from '../core/agents/tools';
 import { planInfo } from './planinfo';
+import { checkinConcern } from '../core/plain';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -105,7 +106,12 @@ function render() {
   else if (r.pain.moderate) notes.push(`Moderate pain reported after ${r.pain.moderate} set(s).`);
   if (r.uncertain.length) notes.push(`${r.uncertain.length} set(s) were too close to a limit for the webcam to judge; the patient was asked to check with their physiotherapist.`);
   for (const e of r.exercises.filter((x) => x.setsGoal && x.sets < x.setsGoal)) notes.push(`${esc(e.label)}: ${e.sets} of ${e.setsGoal} prescribed sets completed.`);
-  for (const a of r.otherAnswers.filter((x) => x.answer !== 'yes')) notes.push(`Check-in at ${time(a.t)}: answered "${esc(a.answer)}" to ${esc(a.question.replace(/^ask_/, '').replace(/_/g, ' '))}.`);
+  for (const a of r.otherAnswers) {
+    const c = checkinConcern(a.question, a.answer);
+    if (c === 'none') continue;
+    const q = esc(a.question.replace(/^ask_/, '').replace(/_/g, ' '));
+    notes.push(c === 'stop' ? `<b class="bad">Warning symptom reported at ${time(a.t)}:</b> answered "${esc(a.answer)}" to ${q}; the patient was told to stop for the day and contact the care team.` : `Check-in at ${time(a.t)}: answered "${esc(a.answer)}" to ${q}.`);
+  }
   if (!notes.length) notes.push('No precaution events, uncertain readings or pain concerns in this session.');
 
   const pct = Math.round(r.adherence * 100);

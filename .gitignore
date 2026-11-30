@@ -5,7 +5,10 @@ app/public/models/
 app/public/wasm/
 .DS_Store
 *.log
-eval_out/
+eval_out*/
 
 # Report drafts: kept locally only
 docs/report/
+
+# Local screenshots and scratch output (e2e-smoke writes here)
+.context/

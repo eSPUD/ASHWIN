@@ -1,7 +1,7 @@
 // Small evaluation of the advisory agents against the local model (qwen3.5:4b via Ollama) on a
-// seeded 5-day history: lookup choice, checker acceptance, referral of decision questions,
+// seeded 4-day synthetic history (8, 10, 11, 12 Nov): lookup choice, checker acceptance, referral of decision questions,
 // latency; answers are written out for a manual factual check. Run: npx tsx eval/run-agents.ts
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { PRE, POST, QResponse, preOutcome, postOutcome } from '../src/core/questionnaire';
 import { SetRecord } from '../src/core/report';
 import { askHistory } from '../src/core/agents/history';
@@ -68,4 +68,5 @@ const summary = {
   reviewer: { source: rv.source, note: rv.note, ms: Math.round(rv.ms ?? 0) },
 };
 console.log(JSON.stringify(summary, null, 2));
+mkdirSync('../eval_out/agents', { recursive: true });
 writeFileSync('../eval_out/agents/agents_eval.json', JSON.stringify({ summary, rows, explanations: ex, review: rv }, null, 2));

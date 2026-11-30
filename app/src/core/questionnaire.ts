@@ -117,6 +117,9 @@ export interface Outcome<A extends string> {
 }
 
 const has = (a: Answers, q: string, ...ids: string[]) => (a[q] ?? []).some((x) => ids.includes(x));
+
+/** Answers that lower today's targets by a quarter (moderate resting pain, or recent pain medication). */
+export const reducesRange = (a: Answers) => has(a, 'pre_pain', 'C') || has(a, 'pre_ready', 'B');
 /** Resting pain as a level 0–3 (0–2, 3–4, 5–6, 7–10 out of 10), or undefined. */
 const painLevel = (a?: Answers) => { const i = ['A', 'B', 'C', 'D'].indexOf((a?.pre_pain ?? [])[0]); return i < 0 ? undefined : i; };
 const PAIN_WORDS = ['0–2', '3–4', '5–6', '7–10'];
@@ -177,9 +180,9 @@ export function preOutcome(a: Answers, history: Answers[] = []): Outcome<PreActi
   let action: PreAction = 'proceed';
   const bump = (x: PreAction) => { const order: PreAction[] = ['proceed', 'caution', 'regress']; if (order.indexOf(x) > order.indexOf(action)) action = x; };
   if (has(a, 'pre_24h', 'C')) { bump('regress'); msgs.push('Your joint flared for more than 24 hours after last time, so today drops back to the previous phase\'s sets and reps. Ice and elevate as advised.'); }
-  if (has(a, 'pre_pain', 'C')) { bump('caution'); msgs.push('Moderate pain (5–6): move about a quarter to a half less far than usual today. The coach\'s targets are upper limits, not goals.'); }
+  if (has(a, 'pre_pain', 'C')) { bump('caution'); msgs.push('Moderate pain (5–6): today\'s targets are lowered by a quarter. Stay at or below the green outline and don\'t push into pain.'); }
   if (has(a, 'pre_pain', 'B')) msgs.push('Mild pain (3–4): fine to go ahead; tell the coach if it rises during a set.');
-  if (has(a, 'pre_ready', 'B')) { bump('caution'); msgs.push('Pain medication can hide warning pain: keep your effort light (4 out of 10 or less) and don\'t push the range today.'); }
+  if (has(a, 'pre_ready', 'B')) { bump('caution'); msgs.push('Pain medication can hide warning pain: today\'s targets are lowered by a quarter; keep your effort light (4 out of 10 or less).'); }
   if (has(a, 'pre_ready', 'C')) { bump('caution'); msgs.push('Read your precautions under "This week, remember" before you start. If anything is still unclear, ask your physiotherapist before exercising.'); }
   const title = { regress: 'Lighter session today.', caution: 'Go ahead, with care.', proceed: 'You\'re ready to start.' }[action as 'regress' | 'caution' | 'proceed'];
   if (action === 'proceed' && !msgs.length) msgs.push('Thanks. Your exercises are ready below.');
@@ -221,13 +224,13 @@ export function postOutcome(a: Answers, rpeTarget: string, unsafeSets = 0): Outc
   }
   if (action === 'maintain' && has(a, 'post_pain', 'A', 'B') && onlySmooth && belowTarget) {
     action = 'progress';
-    msgs.push(`Low pain, smooth control and effort below this phase's target (RPE ${rpeTarget}): you may be ready for more reps or range next session, as your plan allows.`);
+    msgs.push(`Low pain, smooth control and effort below this phase's target (RPE ${rpeTarget}). Ask your physiotherapist whether you are ready for more reps or range; this app does not change your plan.`);
   }
   if (has(a, 'post_pain', 'D')) msgs.push('Sharp or catching pain: tell your physiotherapist which exercise caused it so it can be modified.');
   if (has(a, 'post_status', 'C')) msgs.push('Tighter or more swollen: ice and elevate as directed, and watch it over the next 24 hours.');
   if (has(a, 'post_status', 'D')) msgs.push('Unsure about an exercise: ask your physiotherapist about cues or an easier version.');
   if (action === 'maintain' && !msgs.length) msgs.push('Keep the same plan next session.');
-  const title = { reduce: 'Next time: go lighter.', hold_load: 'Next time: stay at this level.', progress: 'Next time: ready to progress.', maintain: 'Next time: keep the same plan.' }[action];
+  const title = { reduce: 'Next time: go lighter.', hold_load: 'Next time: stay at this level.', progress: 'Ask your physiotherapist about progressing.', maintain: 'Next time: keep the same plan.' }[action];
   return { action, title, messages: msgs };
 }
 

@@ -92,7 +92,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     cue: 'Sit tall with your back supported, squeeze the front of the thigh hard to straighten fully, then lower slowly.',
     watch: 'Lifting your hip off the seat to swing the leg up, or not reaching full straightening (except the early ACL arc).',
     purpose: 'Builds the thigh muscle and helps you get the knee fully straight.',
-    steps: ['Sit side-on to the camera on a firm chair, operated leg nearest the lens.', 'Tighten the thigh and straighten the knee until the leg is level with the green outline.', 'Hold for 3 seconds, keeping the thigh on the chair.', 'Lower the foot slowly back to the floor.'],
+    steps: ['Sit side-on to the camera on a firm chair, operated leg nearest the lens.', 'Tighten the thigh and straighten the knee until the leg is level with the green outline.', 'Hold at the top for the time shown in this week\'s plan, keeping the thigh on the chair.', 'Lower the foot slowly back to the floor.'],
     equipment: 'A firm chair',
     goals: [{ measure: 'knee_flexion', stat: 'min', value: 5 }],
     direction: 'down', enter: 40, exit: 60, minActiveSec: 0.3, holdS: 2,

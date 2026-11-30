@@ -53,8 +53,8 @@ export interface PhaseDose { sets: number; reps: number; note?: string; /** Seco
 export const DOSAGE: Record<ExerciseId, PhaseDose[]> = {
   sit_to_stand: [{ sets: 2, reps: 6 }, { sets: 3, reps: 10 }, { sets: 3, reps: 10 }, { sets: 3, reps: 12 }, { sets: 4, reps: 15, note: 'or weighted, 8–10 reps' }],
   squat: [{ sets: 2, reps: 8, note: 'mini-arc' }, { sets: 2, reps: 10, note: 'mini-arc' }, { sets: 3, reps: 10 }, { sets: 3, reps: 12 }, { sets: 3, reps: 15, note: 'or goblet load, 8–12 reps' }],
-  standing_hip_abduction: [{ sets: 2, reps: 10, note: '2-second hold', hold: 2 }, { sets: 2, reps: 10, note: '2-second hold', hold: 2 }, { sets: 3, reps: 12 }, { sets: 3, reps: 15 }, { sets: 3, reps: 20, note: 'with band or cuff' }],
-  seated_knee_extension: [{ sets: 3, reps: 10, note: '2–3 s hold at the top', hold: 2 }, { sets: 3, reps: 15, note: '2–3 s hold at the top', hold: 2 }, { sets: 3, reps: 10, note: '3 s lowering' }, { sets: 3, reps: 12, note: '3 s lowering' }, { sets: 3, reps: 12, note: '3 s lowering' }],
+  standing_hip_abduction: [{ sets: 2, reps: 10, hold: 2 }, { sets: 2, reps: 10, hold: 2 }, { sets: 3, reps: 12 }, { sets: 3, reps: 15 }, { sets: 3, reps: 20, note: 'with band or cuff' }],
+  seated_knee_extension: [{ sets: 3, reps: 10, hold: 2 }, { sets: 3, reps: 15, hold: 2 }, { sets: 3, reps: 10, note: '3 s lowering' }, { sets: 3, reps: 12, note: '3 s lowering' }, { sets: 3, reps: 12, note: '3 s lowering' }],
   arm_abduction: [{ sets: 2, reps: 10, note: 'passive / assisted' }, { sets: 3, reps: 10, note: 'passive / assisted' }, { sets: 3, reps: 10 }, { sets: 3, reps: 12 }, { sets: 3, reps: 15 }],
 };
 /** Surgery-specific doses from the detailed protocols. */
@@ -70,9 +70,13 @@ export function doseFor(therapy: string, ex: ExerciseId, week: number): PhaseDos
 }
 export const doseLabel = (d: PhaseDose) => `${d.sets} × ${d.reps}${d.note ? ` (${d.note})` : ''}`;
 
-/** Seconds to hold the end position of each rep this week ("time at position"). */
+/**
+ * Seconds to hold the end position of each rep this week ("time at position"): this week's
+ * instruction when it names a hold, else the dose table, else the exercise default (1 s, a design
+ * choice). Hold times are shown once, from here, so the screen never shows two different values.
+ */
 export function holdFor(therapy: string, ex: ExerciseId, week: number): number {
-  return doseFor(therapy, ex, week).hold ?? EXERCISES[ex].holdS;
+  return entryFor(therapy, ex, week)?.hold ?? doseFor(therapy, ex, week).hold ?? EXERCISES[ex].holdS;
 }
 
 export interface Phase { index: number; from: number; to: number; name: string; description: string }
@@ -97,6 +101,8 @@ export interface PhaseEntry {
   min?: Partial<Record<MeasureId, number>>;
   target?: { measure: MeasureId; value: number; stat?: 'max' | 'min' };
   rep?: { enter: number; exit: number };
+  /** Seconds to hold the end position, when this week's instruction names one (wins over the dose table). */
+  hold?: number;
 }
 
 /** Key precautions per surgery (the table's second column). */
@@ -132,7 +138,7 @@ export const PROGRESSION: Table = {
     standing_hip_abduction: [
       { mode: 'avoid', text: 'Lying down only: heel slides and abduction on the bed.' },
       { mode: 'active', text: 'Holding the counter, 20°–30° with a strictly upright torso.', max: { hip_abduction: 30 }, target: { measure: 'hip_abduction', value: 20 } },
-      { mode: 'active', text: 'Fingertip balance with a 2-second hold at the end of the range.', target: { measure: 'hip_abduction', value: 25 } },
+      { mode: 'active', text: 'Fingertip balance with a 2-second hold at the end of the range.', target: { measure: 'hip_abduction', value: 25 }, hold: 2 },
       { mode: 'active', text: 'With a 2–3 lb ankle cuff or a light loop band above the knees.', target: { measure: 'hip_abduction', value: 25 } },
       { mode: 'active', text: 'Lateral band walks and single-leg stance holds (20–30 seconds).', target: { measure: 'hip_abduction', value: 25 } },
     ],
@@ -162,8 +168,8 @@ export const PROGRESSION: Table = {
   },
   tka: {
     seated_knee_extension: [
-      { mode: 'active', text: 'Active-assisted or short-arc quad (30° to 0°) over a bolster, holding 5 seconds at full straightening.', target: { measure: 'knee_flexion', value: 0, stat: 'min' }, rep: { enter: 12, exit: 22 } },
-      { mode: 'active', text: 'Unweighted full-arc seated knee extension (90° to 0°); pause 2 seconds at full straightening.', target: { measure: 'knee_flexion', value: 0, stat: 'min' } },
+      { mode: 'active', text: 'Active-assisted or short-arc quad (30° to 0°) over a bolster, holding 5 seconds at full straightening.', target: { measure: 'knee_flexion', value: 0, stat: 'min' }, rep: { enter: 12, exit: 22 }, hold: 5 },
+      { mode: 'active', text: 'Unweighted full-arc seated knee extension (90° to 0°); pause 2 seconds at full straightening.', target: { measure: 'knee_flexion', value: 0, stat: 'min' }, hold: 2 },
       { mode: 'active', text: 'With a 1–2 lb ankle cuff (stop if warmth or swelling spikes).', target: { measure: 'knee_flexion', value: 0, stat: 'min' } },
       { mode: 'active', text: 'With a 3–5 lb ankle cuff or a light leg-extension machine, 3-second lowering.', target: { measure: 'knee_flexion', value: 0, stat: 'min' } },
       { mode: 'active', text: 'With 5–10 lb to build the thigh muscle, slow 3-second lowering.', target: { measure: 'knee_flexion', value: 0, stat: 'min' } },
@@ -300,9 +306,10 @@ export function phaseRules(therapy: string, ex: ExerciseId, week: number): Rule[
   out.push({ id: `ph_${ex}_reps`, type: 'count_target', side: 'operated', stat: 'max', min_reps: dose.reps, exercises: [ex], text: `${dose.reps} repetitions per set.` });
   const hold = holdFor(therapy, ex, week);
   out.push({ id: `ph_${ex}_hold`, type: 'hold_target', side: 'operated', stat: 'max', hold_s: hold, exercises: [ex], text: `Hold the end position for ${hold} second${hold === 1 ? '' : 's'} each repetition.` });
-  if (therapy === 'tka' && ex === 'seated_knee_extension') {
+  // The bend goal only applies when the exercise moves through that range (not the short-arc phase).
+  if (therapy === 'tka' && ex === 'seated_knee_extension' && !e.rep) {
     const g = TKA_FLEX_GOAL[ph.index];
-    out.push({ id: 'ph_tka_flex_goal', type: 'rom_target', measure: 'knee_flexion', side: 'operated', stat: 'max', target_deg: g, exercises: [ex], text: `Bend the operated knee to at least ${g} degrees.` });
+    out.push({ id: 'ph_tka_flex_goal', type: 'rom_target', measure: 'knee_flexion', side: 'operated', stat: 'max', target_deg: g, exercises: [ex], text: `Bend the operated knee to at least ${g} degrees at the start of each rep${g > 90 ? ' (slide the foot back under the chair)' : ''}.` });
   }
   return out;
 }

@@ -18,11 +18,11 @@ import { simDayKey, simNow } from '../core/clock';
 import { SetRecord, buildReport, loadRecords, reportText, saveRecord } from '../core/report';
 import { activeExercises, cardFromPlan, currentPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
 import { PHASES, PhaseEntry, RED_FLAGS, entryFor, exerciseForPhase, phaseFor, phaseLabel, rpeFor } from '../core/progression';
-import { Answers, Part, QResponse, QUESTIONS, findResponse, isTriage, loadResponses, postOutcome, preHistory, preOutcome, saveResponse } from '../core/questionnaire';
+import { Answers, Part, QResponse, QUESTIONS, findResponse, isTriage, loadResponses, postOutcome, preHistory, preOutcome, reducesRange, saveResponse } from '../core/questionnaire';
 import { HOLD_GRACE_S } from '../core/rules';
 import { explainQuestion } from '../core/agents/explainer';
-import { logAgent } from '../core/agents/llm';
-import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
+import { logAgent, pickModel } from '../core/agents/llm';
+import { CHECKIN_ADVICE, HEADLINE, PAIN_ADVICE, PainLevel, WORD, checkinConcern, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
 import { currentVoice, femaleVoices, onVoices, say, sayCue, sayWhenAllowed, setSpeech, setVoice, speechDone } from './speech';
@@ -110,6 +110,10 @@ const state = {
   post: null as QResponse | null,
   /** Today's sets and reps drop to the previous phase (24-hour soreness rule). */
   regressed: false,
+  /** Today's targets are lowered by a quarter (moderate resting pain or recent pain medication). */
+  reduceRange: false,
+  /** When the pre-session answers were saved (real time), for the short "change my answers" window. */
+  preSavedAt: 0,
 };
 
 const pose = new Pose();
@@ -244,11 +248,22 @@ function populateCards() {
   renderPlan();
 }
 
-const compiled = (c: Card = state.card, ex: ExerciseId = state.exercise): CompiledProtocol => compile(c, TEMPLATES.get(c.template)!, ex);
+const compiled = (c: Card = state.card, ex: ExerciseId = state.exercise): CompiledProtocol => {
+  const p = compile(c, TEMPLATES.get(c.template)!, ex);
+  let rules = p.rules;
+  // Example plans get the exercise's default hold; own plans take theirs from the phase plan.
+  if (!rules.some((r) => r.type === 'hold_target')) {
+    const h = EXERCISES[ex].holdS;
+    rules = [...rules, { id: 'hold_default', type: 'hold_target', side: c.operated_side, stat: 'max', hold_s: h, text: `Hold the end position for ${h} second${h === 1 ? '' : 's'} each repetition.`, severity: 'progress' }];
+  }
+  // Moderate pain or recent pain medication: range-of-motion goals are lowered by a quarter today.
+  if (state.reduceRange) rules = rules.map((r) => (r.type === 'rom_target' && r.stat !== 'min' && r.target_deg !== undefined ? { ...r, target_deg: Math.round(r.target_deg * 0.75), text: `${r.text} (lowered by a quarter today)` } : r));
+  return { ...p, rules };
+};
 
 function renderPlan() {
   const p = compiled();
-  state.targets = targetAngles(p, state.deltaModel);
+  state.targets = targetAngles(p, state.deltaModel).map((t) => (state.reduceRange && t.stat === 'max' && !t.cap ? { ...t, value: Math.round(t.value * 0.75), reason: 'lowered by a quarter today' } : t));
   const t = planTitle(state.card);
   $('plan-title').textContent = t.title;
   const mine = state.card === MY_CARD
@@ -391,7 +406,8 @@ function updateStartButton() {
   b.disabled = false;
   syncFinishButton();
   if (restWeek()) { b.textContent = 'Nothing to coach this week'; b.disabled = true; return; }
-  if (blockedToday()) { b.textContent = state.pre!.outcome.action === 'halt' ? 'Stopped: contact your surgical team' : 'Paused: see your doctor first'; b.disabled = true; return; }
+  if (blockedToday()) { b.textContent = dayLock()?.label ?? (state.pre!.outcome.action === 'halt' ? 'Stopped: contact your surgical team' : 'Paused: see your doctor first'); b.disabled = true; return; }
+  if (exerciseFlagged() && state.phase !== 'recording') { b.textContent = 'Rest, then contact your physio'; b.disabled = true; return; }
   if (!state.pre && state.phase === 'idle') { b.textContent = 'Start: 4 quick questions first'; return; }
   if (state.phase === 'recording') b.textContent = 'Stop set';
   else if (state.phase === 'positioning' || state.phase === 'countdown') b.textContent = 'Cancel';
@@ -464,9 +480,10 @@ async function startSet() {
     deltaModel: state.deltaModel,
     onRep: (rep) => {
       const n = rep.index + 1;
+      const activeS = (performance.now() - state.lastRepAt) / 1000; // since the set or the last rest ended
       state.lastRepAt = performance.now();
       dash.setHold(0);
-      dash.addRep(repPoint(p, rep, n), performance.now());
+      dash.addRep({ ...repPoint(p, rep, n), dur: activeS }, performance.now());
       const last = !!countRule?.min_reps && n >= countRule.min_reps;
       // "N reps done. Rest for ten seconds." Then a counted-down break before the next rep.
       if (cues) speak(cues.rep(n, rep, rep.tEnd, last ? 0 : REST_S), true);
@@ -475,7 +492,7 @@ async function startSet() {
     },
     onNewPeak: (repIdx) => state.keyframes.set(repIdx, { raw: snapshot(false), overlay: snapshot(true) }),
   });
-  cues = new CueEngine({ exercise: ex, rules: p.rules, targets: state.targets, side: state.card.operated_side, minReps: countRule?.min_reps, holdS: holdGoal(p) });
+  cues = new CueEngine({ exercise: ex, rules: p.rules, targets: state.targets, side: state.card.operated_side, minReps: countRule?.min_reps, holdS: holdGoal(p), noDeeper: state.reduceRange });
   const tp = state.targets.find((t) => t.measure === ex.primary);
   const lim = p.rules.find((r) => r.severity === 'safety' && r.measure === ex.primary && r.limit_deg !== undefined)?.limit_deg;
   dash.reset({ minReps: countRule?.min_reps, measure: ex.primary, stat: tp?.stat ?? 'max', target: tp?.value, limit: lim, holdGoal: holdGoal(p) }, performance.now());
@@ -496,6 +513,7 @@ async function endSet(_why: string) {
   const ev = evaluate(p, reps);
   const d = decide(ev, state.exercise, state.remeasures);
   state.lastDecision = d;
+  if (d.action === 'flag') flagExercise(); // a precaution was crossed: not this exercise again today
   state.remeasures = d.action === 'remeasure' ? state.remeasures + 1 : 0;
   if (d.action !== 'remeasure' && reps.length) { state.sets[state.exercise] = (state.sets[state.exercise] ?? 0) + 1; saveSets(); }
   renderPlan();
@@ -530,7 +548,7 @@ async function endSet(_why: string) {
   });
   // Add the worded feedback to the saved record once it arrives.
   if (state.lastRecord) { state.lastRecord.feedback = narration.feedback; saveRecord(state.lastRecord); }
-  $('log-count').textContent = `${state.log.length} set(s) saved on this Mac`;
+  $('log-count').textContent = `${state.log.length} set(s) saved on this computer`;
 }
 
 /** The on-screen instructions, as the coach reads them before the first set of an exercise. */
@@ -622,6 +640,7 @@ function loadQuestionnaires() {
   applyPre();
   qn = null;
   if (restWeek()) return;
+  if (dayLock() && !(state.pre && isTriage(state.pre.outcome.action))) { renderLockPanel(); return; } // locked from another plan or a check-in
   if (blockedToday()) qn = { part: 'pre', i: QUESTIONS.pre.length, answers: state.pre!.answers }; // keep the hold message on screen
   else if (!state.pre) qn = { part: 'pre', i: 0, answers: {} };
   if (!qn) return;
@@ -638,15 +657,42 @@ function qnIntro(part: Part): string {
     : `Well done. Before you finish, please fill in ${n} quick questions on the screen about today's session. Question one.`;
 }
 
-/** Triage: urgent, or worsening recovery that needs a doctor first. No physiotherapy today. */
-const blockedToday = () => !!state.pre && isTriage(state.pre.outcome.action);
+/**
+ * Day lock: after a stop or see-a-doctor decision, severe pain or a warning symptom, no exercise
+ * for the rest of the simulated day, on any plan. Kept on this device.
+ */
+interface DayLock { source: 'triage' | 'pain' | 'symptom'; label: string; message: string }
+const lockKey = () => `ashwin:lock:${simDayKey()}`;
+function dayLock(): DayLock | null { try { return JSON.parse(localStorage.getItem(lockKey()) ?? 'null'); } catch { return null; } }
+function setDayLock(l: DayLock) { localStorage.setItem(lockKey(), JSON.stringify(l)); }
+function clearDayLock(source: DayLock['source']) { if (dayLock()?.source === source) localStorage.removeItem(lockKey()); }
+/** After a precaution was crossed, that exercise is not repeated today (on this plan). */
+const flagKey = () => `ashwin:flagged:${simDayKey()}`;
+const flaggedToday = (): string[] => { try { return JSON.parse(localStorage.getItem(flagKey()) ?? '[]'); } catch { return []; } };
+const exerciseFlagged = () => flaggedToday().includes(`${state.card.card_id}:${state.exercise}`);
+function flagExercise() { localStorage.setItem(flagKey(), JSON.stringify([...new Set([...flaggedToday(), `${state.card.card_id}:${state.exercise}`])])); }
+
+const blockedToday = () => !!dayLock() || (!!state.pre && isTriage(state.pre.outcome.action));
+/** "Change my answers" is offered only briefly after answering (to fix a mis-tap), not later. */
+const CHANGE_WINDOW_MS = 60_000;
 
 /** 24-hour flare: today's reps drop to the previous phase's dose (own plan only). */
 function applyPre() {
   state.regressed = state.pre?.outcome.action === 'regress';
+  state.reduceRange = !!state.pre && !isTriage(state.pre.outcome.action) && reducesRange(state.pre.answers);
   if (!MY_CARD || !THERAPY) return;
   MY_CARD.overrides = MY_CARD.overrides.filter((o) => !/^ph_.*_reps$/.test(o.id));
   if (state.regressed) for (const e of THERAPY.exercises) MY_CARD.overrides.push({ id: `ph_${e}_reps`, min_reps: doseFor(THERAPY.id, e, doseWeek()).reps });
+}
+
+/** Shown on any plan once the day is locked. */
+function renderLockPanel() {
+  const l = dayLock()!;
+  qn = { part: 'pre', i: QUESTIONS.pre.length, answers: {} };
+  renderRestPanel();
+  $('qn').innerHTML = `<p class="eyebrow">Today</p><div class="qn-outcome tone-bad triage"><p class="triage-tag">Exercises paused for today</p><h3>${esc(l.label)}</h3><ul><li>${esc(l.message)}</li></ul>
+    <p class="qn-saved">This applies to every plan today. Your answers are in today's session report.</p></div>`;
+  updateStartButton();
 }
 
 function syncFinishButton() {
@@ -705,7 +751,8 @@ function renderQn(speak = true) {
   box.querySelector<HTMLButtonElement>('#qn-explain')!.onclick = async () => {
     const out = box.querySelector<HTMLElement>('#qn-explain-box')!;
     out.innerHTML = '<p class="qn-explain">Explaining…</p>';
-    const ex = await explainQuestion(state.vlmModel ? { model: state.vlmModel } : null, q);
+    const model = state.vlmModel || (await pickModel());
+    const ex = await explainQuestion(model ? { model } : null, q);
     if (!qn || QUESTIONS[qn.part][qn.i] !== q) return; // moved on meanwhile
     out.innerHTML = `<p class="qn-explain">${esc(ex.text)}<small>${ex.source === 'model' ? 'Explained by the questionnaire assistant (local AI). It never suggests an answer.' : 'Standard explanation.'}</small></p>`;
     say(ex.text, true);
@@ -730,7 +777,11 @@ function renderQnOutcome(box: HTMLElement, head: string, speak: boolean) {
     resp = { id: `${now.getTime()}-${part}`, part, t: now.toISOString(), day: simDayKey(now), plan: { id: state.card.card_id, title: planTitle(state.card).title }, answers, outcome };
     saveResponse(resp);
     state.log.push({ t: resp.t, questionnaire: resp });
-    if (part === 'pre') { state.pre = resp; applyPre(); renderPlan(); } else state.post = resp;
+    if (part === 'pre') {
+      state.pre = resp; state.preSavedAt = Date.now();
+      if (isTriage(outcome.action)) setDayLock({ source: 'triage', label: outcome.action === 'halt' ? 'Stopped: contact your surgical team' : 'Paused: see your doctor first', message: outcome.messages[0] ?? outcome.title });
+      applyPre(); renderPlan();
+    } else state.post = resp;
   }
   const o = resp.outcome;
   const tone = isTriage(o.action) || o.action === 'reduce' ? 'bad' : o.action === 'regress' || o.action === 'caution' || o.action === 'hold_load' ? 'warn' : 'good';
@@ -744,7 +795,7 @@ function renderQnOutcome(box: HTMLElement, head: string, speak: boolean) {
       ${steps.length ? `<p class="triage-why">What to do now:</p><ol class="triage-steps">${steps.map((x) => `<li${/emergency/i.test(x) ? ' class="emergency"' : ''}>${esc(x)}</li>`).join('')}</ol>` : ''}
       ${blocked ? `<div class="triage-actions"><button type="button" class="primary" id="qn-email">Email my report to my doctor</button><a class="button" href="/report.html">Open today's report</a></div>
         <p class="qn-saved">Your exercises are paused and the camera is off. Your answers are saved in today's session report.</p>` : '<p class="qn-saved">Saved in today\'s session report.</p>'}</div>
-    <div class="qn-nav"><button type="button" class="link" id="qn-redo">Change my answers</button>
+    <div class="qn-nav">${part === 'post' || Date.now() - state.preSavedAt < CHANGE_WINDOW_MS ? '<button type="button" class="link" id="qn-redo">Change my answers</button>' : '<span></span>'}
       ${blocked ? '' : `<button type="button" class="primary" id="qn-done">${part === 'pre' ? 'Start exercises →' : 'Done'}</button>`}</div>`;
   const email = box.querySelector<HTMLButtonElement>('#qn-email');
   if (email) email.onclick = () => {
@@ -753,7 +804,8 @@ function renderQnOutcome(box: HTMLElement, head: string, speak: boolean) {
     const body = [`${o.title}`, ...o.messages.map((m) => `- ${m}`), '', reportText(r)].join('\n');
     location.href = `mailto:?subject=${encodeURIComponent(`ASHWIN: please review my recovery (${resp!.day})`)}&body=${encodeURIComponent(body)}`;
   };
-  box.querySelector<HTMLButtonElement>('#qn-redo')!.onclick = () => { qn = { part, i: 0, answers: { ...answers } }; if (part === 'pre') { state.pre = null; applyPre(); } else state.post = null; renderPlan(); renderQn(); };
+  const redo = box.querySelector<HTMLButtonElement>('#qn-redo');
+  if (redo) redo.onclick = () => { qn = { part, i: 0, answers: { ...answers } }; if (part === 'pre') { state.pre = null; clearDayLock('triage'); applyPre(); } else state.post = null; renderPlan(); renderQn(); };
   const done = box.querySelector<HTMLButtonElement>('#qn-done');
   if (done) done.onclick = () => { closeQn(); if (part === 'pre') void startSet(); else say('Well done today. Rest well.', true); };
   updateStartButton();
@@ -916,10 +968,12 @@ function snapshot(withOverlay: boolean): string {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d')!;
   x.drawImage(video, 0, 0, w, h);
-  // Keyframes for the VLM are pixelated too, so no identifiable face is ever stored or sent.
-  const fb = privacyOn() ? faces.current(performance.now()) : null;
-  if (fb) pixelate(x, video, fb, w / video.videoWidth);
-  if (privacyOn()) for (const ob of state.otherFaces) pixelate(x, video, ob, w / video.videoWidth);
+  // Keyframes for the AI are always pixelated, whatever the on-screen setting. If no face has
+  // been located, no frame is kept, so an unprotected face is never stored or sent.
+  const fb = faces.current(performance.now());
+  if (!fb) return '';
+  pixelate(x, video, fb, w / video.videoWidth);
+  for (const ob of state.otherFaces) pixelate(x, video, ob, w / video.videoWidth);
   if (withOverlay && state.lastLandmarks) drawSkeleton(x, state.lastLandmarks.lms, w, h, state.card.operated_side);
   return c.toDataURL('image/jpeg', 0.8);
 }
@@ -940,7 +994,7 @@ function renderResult(p: CompiledProtocol, ev: Evaluation, d: Decision, n: Narra
   const asks = ev.rows.filter((r) => r.status === 'ask');
   const checkins = asks.map((r) => /pain/i.test(r.text)
     ? `<div class="checkin" data-rule="${r.rule_id}" data-kind="pain"><p>How much pain did you have during this set?</p>
-        <div class="choices"><button data-v="none">None or mild <small>0–3</small></button><button data-v="moderate">Moderate <small>4–5</small></button><button data-v="severe">Severe <small>6–10</small></button></div><p class="advice"></p></div>`
+        <div class="choices"><button data-v="none">None or mild <small>0–4</small></button><button data-v="moderate">Moderate <small>5–6</small></button><button data-v="severe">Severe <small>7–10</small></button></div><p class="advice"></p></div>`
     : `<div class="checkin" data-rule="${r.rule_id}" data-kind="yesno"><p>${esc(r.text)}</p>
         <div class="choices"><button data-v="yes">Yes</button><button data-v="no">No</button><button data-v="unsure">Not sure</button></div><p class="advice"></p></div>`).join('');
   el.innerHTML = `
@@ -959,17 +1013,19 @@ function answerCheckin(box: HTMLDivElement, b: HTMLButtonElement) {
   box.querySelectorAll('button').forEach((x) => x.classList.toggle('chosen', x === b));
   const v = b.dataset.v!;
   const isPain = box.dataset.kind === 'pain';
-  const advice = isPain ? PAIN_ADVICE[v as PainLevel]
-    : v === 'yes' ? 'Thank you.' : 'Please take extra care with that, and mention it to your physiotherapist.';
+  const concern = isPain ? (v === 'severe' ? 'stop' : 'none') : checkinConcern(box.dataset.rule!, v);
+  const advice = isPain ? PAIN_ADVICE[v as PainLevel] : CHECKIN_ADVICE[concern];
   box.querySelector('.advice')!.textContent = advice;
   say(advice, true);
   const last = state.log.at(-1) as { checkins: Record<string, string> } | undefined;
   if (last) last.checkins[box.dataset.rule!] = v;
   if (state.lastRecord) { state.lastRecord.checkins[box.dataset.rule!] = v; saveRecord(state.lastRecord); }
-  if (isPain && v === 'severe') {
-    const btn = $<HTMLButtonElement>('btn-start');
-    btn.disabled = true;
-    btn.textContent = 'Rest for today';
+  if (concern === 'stop') {
+    setDayLock(isPain
+      ? { source: 'pain', label: 'Rest for today', message: 'You reported severe pain during a set. Rest, and contact your care team if it does not settle.' }
+      : { source: 'symptom', label: 'Stopped: contact your care team', message: 'You reported a warning symptom (new numbness, weakness, dizziness or unsteadiness). Contact your care team today; if it came on suddenly or is severe, call your emergency number.' });
+    void syncCamera();
+    updateStartButton();
   }
 }
 

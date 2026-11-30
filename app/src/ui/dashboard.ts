@@ -5,7 +5,7 @@ import { MEASURES, MeasureId } from '../core/kinematics';
 
 export type RepStatus = 'pass' | 'uncertain' | 'fail' | 'none';
 
-export interface RepPoint { n: number; peak: number; delta: number; status: RepStatus; seconds: number; reachedTarget: boolean; /** Seconds held at the end position. */ hold?: number; held?: boolean }
+export interface RepPoint { n: number; peak: number; delta: number; status: RepStatus; seconds: number; reachedTarget: boolean; /** Seconds held at the end position. */ hold?: number; held?: boolean; /** Active seconds for this rep (excluding the rest before it). */ dur?: number }
 
 const STATUS: Record<RepStatus, { color: string; glyph: string; word: string }> = {
   pass: { color: '#0ca30c', glyph: '✓', word: 'inside limit' },
@@ -72,7 +72,7 @@ export class Dashboard {
     ($('stat-reps-bar') as HTMLElement).style.width = goal ? `${Math.min(100, (100 * n) / goal)}%` : '0%';
     $('hud-reps').innerHTML = `${n}<span>${goal ? ` / ${goal}` : ''}</span>`;
     $('stat-time').textContent = clock(((this.running ? now : this.tStop) - this.t0) / 1000);
-    const durs = this.reps.map((r, i) => r.seconds - (i ? this.reps[i - 1].seconds : 0));
+    const durs = this.reps.map((r, i) => r.dur ?? r.seconds - (i ? this.reps[i - 1].seconds : 0));
     $('stat-tempo').textContent = n ? `${(durs.reduce((a, b) => a + b, 0) / n).toFixed(1)} s` : '—';
     const best = n ? (this.stat === 'max' ? Math.max(...this.reps.map((r) => r.peak)) : Math.min(...this.reps.map((r) => r.peak))) : NaN;
     $('stat-peak').textContent = Number.isFinite(best) ? `${Math.round(best)}°` : '—';

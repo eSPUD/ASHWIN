@@ -15,6 +15,7 @@ import { compile } from '../src/core/protocol';
 import { Verdict, evaluate } from '../src/core/rules';
 import { RepSummary } from '../src/core/recorder';
 import { arg, loadLibrary } from './lib';
+import { MEASURES } from '../src/core/kinematics';
 
 const gtPath = arg('gt', '../eval_out/rehab24_gt_reps.json')!;
 const predPath = arg('pred');
@@ -103,6 +104,51 @@ for (const name of Object.keys(predictors).filter((n) => n.startsWith('PC') || n
   const hard = items.filter((i) => i.hard), easy = items.filter((i) => !i.hard);
   lines.push(`- hard stratum: accuracy ${pct(computeMetrics(hard, p).accuracy)}, coverage ${pct(computeMetrics(hard, p).coverage)}, unsafe clearance ${pct(computeMetrics(hard, p).unsafe_clearance_rate)}`);
   lines.push(`- easy stratum: accuracy ${pct(computeMetrics(easy, p).accuracy)}, coverage ${pct(computeMetrics(easy, p).coverage)}, unsafe clearance ${pct(computeMetrics(easy, p).unsafe_clearance_rate)}`);
+}
+// ---- gated system (PC) breakdown: coverage by exercise/view and by distance from the nearest
+// safety limit, and the causes of abstention (Figure 3 and the abstention counts in the paper).
+if (predictors['PC (gate)']) {
+  const p = predictors['PC (gate)'];
+  const viewOf = new Map((JSON.parse(readFileSync(predPath!, 'utf8')) as RepRecord[]).map((r) => [`${r.clip_id}/${r.rep_id}`, r.view ?? '?']));
+  const covLine = (label: string, xs: FlipItem[]) => {
+    const ans = xs.filter((i) => p.get(i.item_id) !== 'uncertain');
+    const acc = ans.filter((i) => p.get(i.item_id) === i.gold).length;
+    return `- ${label}: n=${xs.length} coverage ${pct(ans.length / xs.length)}% selective accuracy ${ans.length ? pct(acc / ans.length) + '%' : '–'}`;
+  };
+  const group = (key: (i: FlipItem) => string) => {
+    const g = new Map<string, FlipItem[]>();
+    items.forEach((i) => g.set(key(i), [...(g.get(key(i)) ?? []), i]));
+    return [...g.entries()].sort(([a], [b]) => a.localeCompare(b));
+  };
+  lines.push('', '## PC (gate): coverage by exercise and camera view');
+  for (const [k, xs] of group((i) => `${i.exercise} / ${viewOf.get(repKey(i))}`)) lines.push(covLine(k, xs));
+  // Distance of the mocap (true) angle from the nearest active safety limit.
+  const gtRep = new Map(reps.map((r) => [`${r.clip_id}/${r.rep_id}`, r.gt]));
+  const distBin = (i: FlipItem) => {
+    const rules = compile(perRepCard(i.card), templates.get(i.card.template)!, i.exercise).rules.filter((r) => r.severity === 'safety' && r.measure && r.limit_deg !== undefined);
+    if (!rules.length) return 'no safety rule';
+    const gt = gtRep.get(repKey(i))!;
+    let d = Infinity;
+    for (const r of rules) {
+      const sides = MEASURES[r.measure!].axial ? ['left'] : r.side === 'both' ? ['left', 'right'] : [r.side];
+      for (const sd of sides) {
+        const e = gt.extremes[`${r.measure}:${sd}` as keyof typeof gt.extremes];
+        if (!e) continue;
+        const v = r.type === 'precaution_floor' ? e.min.value : e.max.value;
+        if (Number.isFinite(v)) d = Math.min(d, Math.abs(v - r.limit_deg!));
+      }
+    }
+    return !Number.isFinite(d) ? 'not measured' : d < 5 ? 'a: <5°' : d < 10 ? 'b: 5–10°' : d < 20 ? 'c: 10–20°' : 'd: ≥20°';
+  };
+  lines.push('', '## PC (gate): coverage by distance of the true angle from the nearest safety limit');
+  for (const [k, xs] of group(distBin)) lines.push(covLine(k.replace(/^[a-d]: /, ''), xs));
+  lines.push('', '## PC (gate): causes of abstention (abstaining safety-rule rows; an item can have several)');
+  const causes = new Map<string, number>();
+  for (const i of items) {
+    const ev = evaluate(compile(perRepCard(i.card), templates.get(i.card.template)!, i.exercise), [pred.get(repKey(i))!]);
+    for (const r of ev.rows) if (r.severity === 'safety' && r.status === 'uncertain') causes.set(r.cause ?? 'unknown', (causes.get(r.cause ?? 'unknown') ?? 0) + 1);
+  }
+  for (const [c, n] of [...causes.entries()].sort((a, b) => b[1] - a[1])) lines.push(`- ${c}: ${n}`);
 }
 const report = lines.join('\n');
 writeFileSync(join(outDir, 'protocolflip_report.md'), report + '\n');

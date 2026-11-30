@@ -1,6 +1,6 @@
 # Local VLMs and Runtimes for ASHWIN (MacBook Pro M2 Pro, 16 GB), late 2026
 
-Note on sources: besides web sources, this file includes **first-hand measurements taken on the target machine during this session** (Apple M2 Pro, 16 GB / 17,179,869,184 bytes, Ollama 0.40.17, models `gemma4:12b` and `qwen3.5:4b`, both nvfp4). They are labeled **[Local test, 2026-11-29]**. The test image was a 512 px JPEG made from the macOS "Mac Blue" wallpaper, an abstract image with no person in it. The prompt held a fake evidence row (`knee_flexion measured=82deg limit=90deg pass=true err=5deg`). Settings were `temperature 0` and `num_ctx 8192`. Scripts and outputs are in `/tmp/ashwin_bench/`.
+Note on sources: besides web sources, this file includes **first-hand measurements taken on the target machine during this session** (Apple M2 Pro, 16 GB / 17,179,869,184 bytes, Ollama 0.40.17, models `gemma4:12b` and `qwen3.5:4b`, both nvfp4). They are labeled **[Local test, 2026-11-29]**. The test image was a 512 px JPEG made from the macOS "Mac Blue" wallpaper, an abstract image with no person in it. The prompt held a fake evidence row (`knee_flexion measured=82deg limit=90deg pass=true err=5deg`). Settings were `temperature 0` and `num_ctx 8192`. Scripts and outputs are from a local benchmark (not included).
 
 ## Key Question A: Which (runtime, model) pair is the best default for this machine, and which is the fallback?
 

@@ -1,16 +1,16 @@
 {
   "base": {
     "hip_abduction": 10.8,
-    "hip_flexion": 10.2,
-    "knee_flexion": 8.9,
+    "hip_flexion": 10.1,
+    "knee_flexion": 8.4,
     "shoulder_abduction": 18,
     "trunk_lean": 6.9
   },
   "bias": {
     "hip_abduction": 2.1,
     "hip_flexion": -2.8,
-    "knee_flexion": -5.1,
-    "shoulder_abduction": 5.2,
+    "knee_flexion": -5.2,
+    "shoulder_abduction": 5.1,
     "trunk_lean": -4.4
   }
 }

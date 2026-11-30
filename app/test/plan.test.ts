@@ -80,8 +80,9 @@ describe('master exercise dosage (per exercise, by phase)', () => {
     expect([1, 3, 5, 7, 10].map((w) => `${d(w).sets}x${d(w).reps}`)).toEqual(['2x6', '3x10', '3x10', '3x12', '4x15']);
     for (let w = 2; w <= 20; w++) expect(d(w).sets * d(w).reps).toBeGreaterThanOrEqual(d(w - 1).sets * d(w - 1).reps);
   });
-  it('holds and tempo notes come with the dose; surgery-specific doses override', () => {
-    expect(doseFor('tka', 'seated_knee_extension', 1)).toMatchObject({ sets: 3, reps: 10, note: '2–3 s hold at the top' });
+  it('tempo notes come with the dose (hold times are shown once, separately); surgery-specific doses override', () => {
+    expect(doseFor('tka', 'seated_knee_extension', 1)).toMatchObject({ sets: 3, reps: 10, hold: 2 });
+    expect(doseFor('tka', 'seated_knee_extension', 1).note).toBeUndefined();
     expect(doseFor('tka', 'seated_knee_extension', 6)).toMatchObject({ note: '3 s lowering' });
     expect(doseFor('hfx', 'sit_to_stand', 10)).toMatchObject({ sets: 3, reps: 15, note: '3 s up, 3 s down' });
     expect(doseFor('spine', 'sit_to_stand', 10)).toMatchObject({ sets: 3, reps: 20 });

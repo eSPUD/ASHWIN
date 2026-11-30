@@ -56,7 +56,8 @@ export function buildAnswerPrompt(question: string, results: unknown[], decision
   return [
     'You answer a patient\'s question about their own home-exercise history, using ONLY the lookup RESULTS below.',
     'Answer in at most 4 short, friendly sentences in plain words. Use only numbers and dates that appear in RESULTS; never calculate new numbers. Be exact: attach each number to the right day and exercise as written in RESULTS. If RESULTS do not contain the answer, say you don\'t have that information.',
-    'If any set went past a limit (sets_past_a_limit above 0), say so plainly and do not describe that day as going well.',
+    'Answer only what was asked; do not add claims about anything else.',
+    'Only if RESULTS contain sets_past_a_limit above 0: say so plainly, and do not describe that day as going well. Never say no sets went past a limit unless RESULTS show sets_past_a_limit of 0.',
     'Never give medical advice, never say it is safe to do something, never suggest changing exercises, doses or medication, and never diagnose.',
     decision ? 'The patient is asking what they should do: describe only what their data shows; a separate note will refer them to their physiotherapist.' : '',
     '',
@@ -130,6 +131,8 @@ export function validateAnswer(text: string, question: string, results: unknown[
   for (const n of numbersIn(question)) allowed.add(n);
   const bad = ungrounded(t, allowed);
   if (bad.length) return `numbers not in the lookups: ${bad.join(', ')}`;
+  // Claim check: anything said about limits must be backed by limit results in the lookups.
+  if (/\b(past|over|beyond|exceed\w*|crossed?)\b[^.]{0,20}\blimits?\b/i.test(t) && !JSON.stringify(results).includes('sets_past_a_limit')) return 'claim about limits without limit data';
   return null;
 }
 

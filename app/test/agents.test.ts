@@ -72,6 +72,10 @@ describe('history assistant', () => {
     expect(a.source).toBe('fallback');
     expect(a.note).toMatch(/75/);
   });
+  it('rejects claims about limits when the lookups contain no limit data', () => {
+    expect(validateAnswer('Your precaution is 90 degrees. No sets went past a limit this week.', 'precautions?', [{ title: 'x', precautions: ['90 degrees'] }])).toMatch(/limits/);
+    expect(validateAnswer('One set went past a limit.', 'q', [{ sets_past_a_limit: 1 }])).toBeNull();
+  });
   it('never makes treatment decisions: rejects clearance wording and refers the patient', async () => {
     expect(validateAnswer('You are safe to go deeper now.', 'q', [])).toMatch(/clinical/);
     const a = await askHistory(null, 'Can I squat deeper now?', ctx);

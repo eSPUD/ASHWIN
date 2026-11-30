@@ -113,6 +113,21 @@ export function nextStepLabel(action: Action, setsDone: number, setsGoal: number
   return `Start set ${setsDone + 1} of ${setsGoal}`;
 }
 
+/**
+ * Yes/no check-ins: for "Did you avoid …?" questions "yes" is the good answer; for symptom
+ * questions (new numbness or weakness, dizziness) "yes" is a warning sign.
+ */
+export const SYMPTOM_QUESTIONS = new Set(['ask_nerve', 'ask_balance']);
+export function checkinConcern(ruleId: string, answer: string): 'none' | 'caution' | 'stop' {
+  if (SYMPTOM_QUESTIONS.has(ruleId)) return answer === 'yes' ? 'stop' : answer === 'no' ? 'none' : 'caution';
+  return answer === 'yes' ? 'none' : 'caution';
+}
+export const CHECKIN_ADVICE = {
+  none: 'Thank you.',
+  caution: 'Please take extra care with that, and mention it to your physiotherapist.',
+  stop: 'Please stop exercising for today and contact your care team. If it came on suddenly or is severe, call your emergency number.',
+} as const;
+
 export type PainLevel = 'none' | 'moderate' | 'severe';
 export const PAIN_ADVICE: Record<PainLevel, string> = {
   none: 'Good. Carry on when you are ready.',

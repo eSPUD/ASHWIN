@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "description": "ASHWIN (Adaptive System for Healing, Wellness, and Integrated Neuro-rehabilitation): local, protocol-conditioned, uncertainty-gated rehab coach (browser + Ollama)",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "setup": "node scripts/fetch-models.mjs",
     "dev": "vite",
@@ -16,14 +19,14 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
-    "@types/three": "^0.187.0",
     "mermaid": "^12.4.0",
     "three": "^0.187.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "latest",
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
     "playwright-core": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

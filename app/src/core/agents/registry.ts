@@ -29,7 +29,7 @@ export const AGENTS: AgentSpec[] = [
   },
   {
     id: 'coordinator', name: 'Coordinator', kind: 'deterministic', authority: 'routes',
-    job: 'Runs the session, picks the coaching action (clear, flag, re-measure, escalate) and calls the advisory agents.',
+    job: 'Runs the session, picks the coaching action (clear, flag, re-measure, escalate) and calls the narrator after each set. The other advisory agents are opened by the patient from their pages.',
     reads: 'The safety engine\'s verdict and its main cause of uncertainty.',
     guardrails: 'Speaks the safety message before any agent replies; an agent that fails or times out is replaced by a standard sentence.',
   },
@@ -46,7 +46,7 @@ export const AGENTS: AgentSpec[] = [
     guardrails: 'Every number must be in the weekly facts; safety events are listed by code, not by the model; marked as a draft.',
   },
   {
-    id: 'explainer', name: 'Questionnaire assistant', kind: 'local language model', authority: 'advises',
+    id: 'explainer', name: 'Questionnaire assistant', kind: 'local language model', authority: 'advises',  // text-only call; uses whichever local model is loaded
     job: 'Explains a questionnaire question and its options in plain words, on request.',
     reads: 'The question and its options only.',
     guardrails: 'Never suggests an answer or a diagnosis; the triage rules read only the patient\'s own choice.',

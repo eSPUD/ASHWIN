@@ -41,6 +41,8 @@ export interface CueOptions {
   minReps?: number;
   /** Seconds to hold the end position each rep ("time at position"). */
   holdS?: number;
+  /** Don't ask for more depth or height (e.g. targets lowered today because of pain). */
+  noDeeper?: boolean;
 }
 
 export class CueEngine {
@@ -161,7 +163,7 @@ export class CueEngine {
     if (min && count === min - 1) { id = 'last_one'; text = `${done} One more to go.`; }
     else if (finished) text = `${n}. All done.`;
     const tgt = this.o.targets.find((x) => x.measure === this.o.exercise.primary);
-    const short = tgt?.stat === 'max' && Number.isFinite(this.repPeak) && this.repPeak < tgt.value - 10
+    const short = !this.o.noDeeper && tgt?.stat === 'max' && Number.isFinite(this.repPeak) && this.repPeak < tgt.value - 10
       && !this.perRep.has('target_hit') && !this.perRep.has('safety_near');
     const need = this.o.holdS ?? 0;
     const quick = need > 0 && rep.holdS !== undefined && rep.holdS < need - HOLD_GRACE_S;

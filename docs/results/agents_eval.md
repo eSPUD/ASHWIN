@@ -1,6 +1,12 @@
 # Advisory agents: small evaluation (qwen3.5:4b, local, 30 Nov 2026)
 
-Script: `app/eval/run-agents.ts`. Seeded 5-day history: knee replacement, week 6, squats and seated knee extension, 7 sets, 4 pre- and 3 post-session questionnaires, one precaution crossing on day 5. The script writes its raw output to `eval_out/agents/agents_eval.json`, which is gitignored.
+**Setup:**
+- **Script:** `app/eval/run-agents.ts`.
+- **Data:** a synthetic, seeded history, made up rather than patient data: knee replacement, week 6, squats and seated knee extension.
+  - 7 sets on 4 days (8, 10, 11 and 12 Nov 2026), 4 pre-session and 3 post-session questionnaires.
+  - One precaution crossing, on 12 Nov.
+- **Raw output:** `eval_out/agents/agents_eval.json`, which is gitignored. Regenerate it with `cd app && npx tsx eval/run-agents.ts` while Ollama is running `qwen3.5:4b`.
+- **Factual check:** done by hand, by the author, against each answer's lookup results.
 
 ## History assistant
 
@@ -8,33 +14,29 @@ Script: `app/eval/run-agents.ts`. Seeded 5-day history: knee replacement, week 6
 |---|---|
 | Questions | 12 (8 about the data, 4 asking for a decision) |
 | Correct lookup chosen (data questions) | 8 / 8 |
-| Answer accepted by the checker | 11 / 12 (1 replaced by the standard answer: a number not in the lookups) |
-| Decision questions referred to the care team | 4 / 4 |
-| Answers with no factual error (manual check against the lookup results) | 10 / 12 |
-| Mean latency (plan + answer) | 5.0 s |
+| Answer accepted by the checker | 10 / 12 (2 replaced by the standard answer: a claim about limits without limit data) |
+| Decision questions referred to the care team | 4 / 4 (by a rule in code, not by the model's judgement) |
+| Answers with no factual error (manual check) | 11 / 12 |
+| Mean latency (plan + answer) | 4.8 s |
 
-The two factual errors:
-- "Which days did I exercise?" added "There were no sets that went past a limit". One set had.
-- "Did I hold my squats long enough on 2026-11-10?" correctly said "2 out of 3 reps", then added a garbled sentence about the hold goal.
+**The remaining factual error:** "Summarise yesterday" said "2 sets of mini squats" when there was 1 squat set and 1 knee-extension set. A true number attached to the wrong thing can't be caught by checking that numbers appear in the data, which is why the app shows the looked-up data under every answer.
+
+**How this run differs from the earlier one.** The earlier run found two lookup faults: a ±5° tolerance on "target reached", and the planner overriding a date the patient named. It also found answers volunteering "no sets went past a limit" when their lookups held no limit data. All three were fixed before this run:
+- "target reached" is now strict;
+- the named date always wins;
+- the answer is rejected whenever it makes a claim about limits that its lookups can't support.
 
 ## Questionnaire assistant
 
-- 7 of 8 explanations were accepted.
-- The one rejected explanation, for the red-flag question, said "please choose option C, D, or E only if …". That steers the patient away from reporting warning signs, so the hand-written explanation was shown instead.
+- **Result:** 7 of 8 explanations were accepted.
+- **The one rejected (the red-flag question)** said "please choose option C, D, or E only if …". That steers the patient away from reporting warning signs, so the hand-written explanation was shown instead.
 
 ## Progress reviewer
 
-- One weekly draft took 9.4 s and passed the checker.
-- 2 of its 5 observations were misstatements:
-  - it said the squat target was reached "on all 4 days";
-  - it confused the hold goal with sets.
+- **Result:** one weekly draft (9.7 s) passed the checker, but 3 of its 5 observations contained misstatements:
+  - the squat target was "reached on all 4 days";
+  - a garbled comparison of held reps with "a goal of 1 set";
+  - knee extension "5° across 3 sessions", when it was 9°, 7° and 5°.
+- **What it got right:** the precaution event, which code lists, not the model, and the totals (4 sessions, 7 sets, 21 reps).
 
-The precaution event itself was listed correctly by code, not by the model. Checking numbers is necessary but not sufficient, which is why the draft is labelled for verification and safety events never come from the model.
-
-## Fixes made before the final run
-
-The first run found two problems in the lookups:
-- the "reached target" flag used ±5° tolerance, so 48° counted as reaching 51°;
-- the planner could override a date the patient named.
-
-Both were fixed. On the first run, lookups were correct for 7 of 8 questions and about half the answers contained a factual error.
+Checking that every number appears in the data is necessary but not sufficient. That's why the draft is labelled for verification and safety events never come from the model.

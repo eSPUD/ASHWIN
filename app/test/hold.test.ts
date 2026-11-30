@@ -9,6 +9,8 @@ import { phaseRules, holdFor } from '../src/core/progression';
 import { checklist } from '../src/core/plain';
 import { card, rep } from './helpers';
 import { computeDelta } from '../src/core/uncertainty';
+import { checkinConcern } from '../src/core/plain';
+import { postOutcome, reducesRange } from '../src/core/questionnaire';
 
 /** Squat knee angle: 1 s down to `peak`, `holdS` seconds at the bottom, 1 s back up (30 fps). */
 function squat(peak: number, holdS: number, pauseMid = 0): number[] {
@@ -63,9 +65,12 @@ describe('hold rule', () => {
     expect(ev.overall).toBe('needs_work');
     expect(checklist(ev, p(2))[0].text).toMatch(/1 of 4 reps/);
   });
-  it('every phase plan carries a hold requirement from the dosage table', () => {
-    expect(holdFor('tka', 'seated_knee_extension', 1)).toBe(2); // "2–3 s hold at the top"
-    expect(holdFor('tha_posterior', 'standing_hip_abduction', 3)).toBe(2); // "2-second hold"
+  it('hold times: this week\'s instruction wins, then the dose table, then the 1 s default', () => {
+    expect(holdFor('tka', 'seated_knee_extension', 1)).toBe(5); // "holding 5 seconds at full straightening"
+    expect(holdFor('tka', 'seated_knee_extension', 3)).toBe(2); // "pause 2 seconds at full straightening"
+    expect(holdFor('tha_posterior', 'standing_hip_abduction', 3)).toBe(2); // dose table, weeks 1-4
+    expect(holdFor('tha_posterior', 'standing_hip_abduction', 5)).toBe(2); // "2-second hold at the end of the range"
+    expect(holdFor('acl', 'seated_knee_extension', 1)).toBe(2); // dose table
     expect(holdFor('tka', 'squat', 6)).toBe(1); // default pause
     expect(phaseRules('tka', 'squat', 6).find((r) => r.type === 'hold_target')).toMatchObject({ hold_s: 1 });
   });
@@ -83,5 +88,31 @@ describe('hold rule', () => {
     expect(e.rep(3, { ...rep({}), holdS: 1.2 }, 10, 10)?.text).toBe('Three reps done. Rest for ten seconds.');
     expect(e.rep(9, { ...rep({}), holdS: 1.2 }, 30, 10)?.text).toBe('Nine reps done. One more to go. Rest for ten seconds.');
     expect(e.rep(10, { ...rep({}), holdS: 1.2 }, 50, 10)?.text).toBe('Ten. All done.'); // no break after the last rep
+  });
+});
+
+describe('review fixes', () => {
+  it('the knee-replacement bend goal is not applied in the short-arc phase (weeks 1-2)', () => {
+    expect(phaseRules('tka', 'seated_knee_extension', 1).some((r) => r.id === 'ph_tka_flex_goal')).toBe(false);
+    expect(phaseRules('tka', 'seated_knee_extension', 3).some((r) => r.id === 'ph_tka_flex_goal')).toBe(true);
+  });
+  it('symptom check-ins: "yes" to new numbness or dizziness means stop; "yes" to "did you avoid" is fine', () => {
+    expect(checkinConcern('ask_nerve', 'yes')).toBe('stop');
+    expect(checkinConcern('ask_balance', 'unsure')).toBe('caution');
+    expect(checkinConcern('ask_balance', 'no')).toBe('none');
+    expect(checkinConcern('ask_twist', 'yes')).toBe('none');
+    expect(checkinConcern('ask_twist', 'no')).toBe('caution');
+  });
+  it('moderate pain or recent pain medication lowers today\'s targets; the coach stops asking for more depth', () => {
+    const a = { pre_redflags: ['A'], pre_pain: ['A'], pre_24h: ['A'], pre_ready: ['A'] };
+    expect(reducesRange(a)).toBe(false);
+    expect(reducesRange({ ...a, pre_pain: ['C'] })).toBe(true);
+    expect(reducesRange({ ...a, pre_ready: ['B'] })).toBe(true);
+    const e = new CueEngine({ exercise: EXERCISES.squat, rules: [], targets: [{ measure: 'knee_flexion', stat: 'max', value: 60, reason: '' }], side: 'left', minReps: 10, noDeeper: true });
+    expect(e.rep(1, rep({}), 10)?.text).not.toMatch(/deeper/);
+  });
+  it('the post-session result never reads as clearance to progress', () => {
+    const o = postOutcome({ post_pain: ['A'], post_rpe: ['A'], post_quality: ['A'], post_status: ['A'] }, '5–6 / 10');
+    expect(o.title).toMatch(/Ask your physiotherapist/);
   });
 });

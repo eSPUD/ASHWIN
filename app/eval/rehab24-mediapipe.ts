@@ -110,15 +110,19 @@ function convert(model: DeltaModel, outName: string) {
       if (!Number.isFinite(a.data[o])) return null;
       return Array.from({ length: 33 }, (_, i) => ({ x: a.data[o + i * 4], y: a.data[o + i * 4 + 1], z: a.data[o + i * 4 + 2], visibility: a.data[o + i * 4 + 3] }));
     };
+    const yaws: number[] = [];
     for (let f = Math.max(0, f0 - 15); f <= f1; f++) {
       if (f === f0) rec.beginRep(f / 30);
       const lms = lmAt(v.lm, f), world = lmAt(v.world, f);
       if (!lms || !world) { rec.push({ t: f / 30, measures: {}, yawDeg: 0 }); continue; }
       const measures = computeMeasures(skeletonFromMediaPipe2D(lms, v.w, v.h));
-      rec.push({ t: f / 30, measures, yawDeg: bodyYawDeg(skeletonFromMediaPipeWorld(world, lms)) });
+      const yaw = bodyYawDeg(skeletonFromMediaPipeWorld(world, lms));
+      if (f >= f0 && Number.isFinite(yaw)) yaws.push(Math.abs(yaw));
+      rec.push({ t: f / 30, measures, yawDeg: yaw });
     }
     const rep = rec.endRep(f1 / 30);
-    reps.push({ clip_id: r.video_id, rep_id: r.repetition_number, subject: r.person_id, exercise: ex, side, view, correctness: Number(r.correctness), gt: { ...rep, index: 0 } });
+    const yawMedian = yaws.length ? [...yaws].sort((a, b) => a - b)[Math.floor(yaws.length / 2)] : NaN;
+    reps.push({ clip_id: r.video_id, rep_id: r.repetition_number, subject: r.person_id, exercise: ex, side, view, correctness: Number(r.correctness), yaw_median_deg: Math.round(yawMedian * 10) / 10, gt: { ...rep, index: 0 } } as RepRecord);
   }
   writeFileSync(join(outDir, outName), JSON.stringify(reps));
   console.log(`wrote ${reps.length} MediaPipe-measured reps -> ${join(outDir, outName)} (δ model: ${model.source})`);
@@ -142,7 +146,7 @@ function calibrate() {
       if (m === 'hip_abduction') res.push({ m, view: r.view ?? '?', subject: r.subject, res: a.min.value - b.min.value, stat: 'min', gtv: b.min.value });
     }
   }
-  const lines = ['# MediaPipe (full, 2D image-plane) vs REHAB24-6 mocap — peak-angle error', '', `Calibration subjects: ${calSubjects.join(', ')}; test = the rest. Residual = MediaPipe − mocap (deg).`, '', '| measure | view | n | bias | MAE | RMSE | |res| q90 (cal) | coverage of q90 on test |', '|---|---|---|---|---|---|---|---|'];
+  const lines = ['# MediaPipe (full, 2D image-plane) vs REHAB24-6 mocap — peak-angle error', '', `Calibration subjects: ${calSubjects.join(', ')}; test = the rest. Residual = MediaPipe − mocap (deg).`, '', '| measure | view | n (all) | bias (all) | MAE (all) | RMSE (all) | |res| q90 (cal) | coverage of q90 on test | n (test) | bias (test) | MAE (test) | MAE (test, after cal. bias correction) |', '|---|---|---|---|---|---|---|---|---|---|---|---|'];
   const cal: { base: Partial<Record<MeasureId, number>>; bias: Partial<Record<MeasureId, number>> } = { base: {}, bias: {} };
   const groups = new Map<string, Res[]>();
   res.forEach((x) => groups.set(`${x.m}|${x.view}`, [...(groups.get(`${x.m}|${x.view}`) ?? []), x]));
@@ -154,10 +158,15 @@ function calibrate() {
     const bias = mean(calX.map((x) => x.res));
     const q90 = q(calX.map((x) => Math.abs(x.res - bias)), 0.9);
     const cov = mean(test.map((x) => (Math.abs(x.res - bias) <= q90 ? 1 : 0)));
-    lines.push(`| ${m} | ${view} | ${xs.length} | ${mean(xs.map((x) => x.res)).toFixed(1)} | ${mean(xs.map((x) => Math.abs(x.res))).toFixed(1)} | ${Math.sqrt(mean(xs.map((x) => x.res ** 2))).toFixed(1)} | ${q90.toFixed(1)} | ${(100 * cov).toFixed(0)}% |`);
+    lines.push(`| ${m} | ${view} | ${xs.length} | ${mean(xs.map((x) => x.res)).toFixed(1)} | ${mean(xs.map((x) => Math.abs(x.res))).toFixed(1)} | ${Math.sqrt(mean(xs.map((x) => x.res ** 2))).toFixed(1)} | ${q90.toFixed(1)} | ${(100 * cov).toFixed(0)}% | ${test.length} | ${mean(test.map((x) => x.res)).toFixed(1)} | ${mean(test.map((x) => Math.abs(x.res))).toFixed(1)} | ${mean(test.map((x) => Math.abs(x.res - bias))).toFixed(1)} |`);
     // Calibrate from the view each measure is meant to be taken in (side for sagittal, front for frontal).
     if (view === MEASURES[m].view && calX.length >= 10) { cal.base[m] = Math.round(q90 * 10) / 10; cal.bias[m] = Math.round(bias * 10) / 10; }
   }
+  // Body yaw estimated from the 3D world landmarks, by camera view (median over reps of each rep's median |yaw|).
+  const yawBy = new Map<string, number[]>();
+  for (const r of mp as (RepRecord & { yaw_median_deg?: number })[]) if (Number.isFinite(r.yaw_median_deg)) yawBy.set(r.view ?? '?', [...(yawBy.get(r.view ?? '?') ?? []), r.yaw_median_deg!]);
+  lines.push('', '## Body yaw from 3D world landmarks, by camera view', '', '| view | reps | median |yaw| (deg) |', '|---|---|---|');
+  for (const [v, ys] of [...yawBy.entries()].sort()) lines.push(`| ${v} | ${ys.length} | ${[...ys].sort((a, b) => a - b)[Math.floor(ys.length / 2)].toFixed(1)} |`);
   writeFileSync(join(outDir, 'calibration.json'), JSON.stringify(cal, null, 2));
   writeFileSync(join(outDir, 'angle_error_report.md'), lines.join('\n') + '\n');
   console.log(lines.join('\n'));
