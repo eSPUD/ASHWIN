@@ -2,7 +2,7 @@
 // minimal palette, following the system light/dark setting.
 import mermaid from 'mermaid';
 
-const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+const dark = document.documentElement.dataset.theme !== 'light'; // dark by default
 const fg = dark ? '#f5f5f4' : '#1c1917';
 const line = dark ? '#57534e' : '#a8a29e';
 const fill = dark ? '#1c1917' : '#ffffff';

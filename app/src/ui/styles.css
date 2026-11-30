@@ -16,9 +16,9 @@
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0c0a09; --fg: #f5f5f4; --muted: #57534e; --soft: #a8a29e; --line: #292524; --accent: #60a5fa; --stage: #000; }
-}
+/* Dark is the default theme; light applies only when chosen (html[data-theme="light"]). */
+:root:not([data-theme="light"]) { --bg: #0c0a09; --fg: #f5f5f4; --muted: #8a847e; --soft: #b5afa9; --line: #292524; --accent: #60a5fa; --stage: #000; color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 
@@ -484,9 +484,7 @@ header.topbar { padding: 16px 24px; }
   --nav-active: #1e3a8a;   /* deep navy for the current page */
   --nav-hover: rgba(30, 58, 138, 0.08);
 }
-@media (prefers-color-scheme: dark) {
-  :root { --side-bg: #0f1b33; --side-line: #1c2b4a; --head-bg: #0e2236; --head-line: #19334d; --nav-active: #3b82f6; --nav-hover: rgba(96, 165, 250, 0.12); }
-}
+:root:not([data-theme="light"]) { --side-bg: #0f1b33; --side-line: #1c2b4a; --head-bg: #0e2236; --head-line: #19334d; --nav-active: #3b82f6; --nav-hover: rgba(96, 165, 250, 0.12); }
 .sidebar { background: var(--side-bg); border-right-color: var(--side-line); }
 .side-stats { border-top-color: var(--side-line); }
 .side-nav a:hover { background: var(--nav-hover); }
@@ -495,3 +493,10 @@ header.topbar { padding: 16px 24px; }
 .logo-fg { fill: #fff; }
 .logo-line { stroke: #fff; }
 header.topbar { background: var(--head-bg); border-bottom-color: var(--head-line); }
+
+/* Theme toggle in the left menu */
+.theme-toggle { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--side-line); background: transparent; color: var(--soft); font-size: 13px; }
+.theme-toggle:hover { background: var(--nav-hover); color: var(--fg); opacity: 1; }
+.theme-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.side-stats { margin-top: auto; }
+@media (max-width: 900px) { .theme-toggle span { display: none; } .theme-toggle { justify-content: center; padding: 10px 0; } }

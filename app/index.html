@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ASHWIN · private on-device AI for healing, wellness and neuro-rehabilitation</title>
+    <script>document.documentElement.dataset.theme = localStorage.getItem('ashwin:theme') === 'light' ? 'light' : 'dark';</script>
     <link rel="stylesheet" href="/src/ui/styles.css" />
   </head>
   <body class="shell landing">
@@ -24,6 +25,7 @@
         <li><b>~6°</b>hip and knee angle error, seen side-on</li>
         <li><b>~50</b>frames per second on a MacBook GPU</li>
       </ul>
+      <button id="theme-toggle" class="theme-toggle" type="button"></button>
       <div class="side-foot"><b><svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Fully private</b>On-device AI assistance for healing, wellness and neuro-rehabilitation. No cloud, no account, no uploads.</div>
     </aside>
     <div class="page">
@@ -74,5 +76,6 @@
       </div>
       <footer>Research prototype · plans shown are synthetic examples · not medical advice · always follow your clinician's instructions</footer>
     </div>
+    <script type="module" src="/src/ui/theme.ts"></script>
   </body>
 </html>
