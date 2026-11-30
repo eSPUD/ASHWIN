@@ -52,7 +52,7 @@ function exerciseRows(recs: SetRecord[]) {
       [stat === 'min' ? 'straightest_deg' : 'best_deg']: r0(best),
       target_deg: r0(target), limit_deg: r0(rs.at(-1)?.limit),
       // Comparisons are done here, so the model never has to work them out.
-      ...(best !== undefined && target !== undefined && { reached_target: stat === 'min' ? best <= target + 5 : best >= target - 5 }),
+      ...(best !== undefined && target !== undefined && { reached_target: stat === 'min' ? best <= target : best >= target }),
       sets_past_a_limit: rs.filter((r) => r.verdict === 'unsafe').length,
       sets_too_close_to_call: rs.filter((r) => r.verdict === 'uncertain').length,
       ...(timed ? { reps_held_long_enough: rs.reduce((a, r) => a + heldCount(r), 0), reps_timed: timed, hold_goal_s: rs.at(-1)?.holdGoal } : {}),

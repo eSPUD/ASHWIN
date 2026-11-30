@@ -151,10 +151,11 @@ export async function askHistory(o: OllamaOptions | null, question: string, ctx:
     const plan = await askJson<{ calls: ToolCall[] }>({ ...o, numPredict: 150 }, buildPlanPrompt(question, ctx, history), PLAN_SCHEMA);
     let calls = sanitize(plan.value.calls ?? []);
     if (!calls.length) calls = routeByKeywords(question, ctx);
-    // A day lookup without a day: use the day named in the question, else the latest with data.
+    // Day lookups use the day the patient named ("today", "yesterday", a date), whatever the
+    // model chose; with no day named and none chosen, the latest day with data.
     const named = dateIn(question, ctx.today);
     const latest = (runTool(ctx, { tool: 'list_days' }) as { days: string[] }).days.at(-1);
-    calls = calls.map((c) => ((c.tool === 'day_summary' || c.tool === 'questionnaire') && !c.day ? { ...c, day: named ?? latest ?? ctx.today } : c));
+    calls = calls.map((c) => ((c.tool === 'day_summary' || c.tool === 'questionnaire') && (named || !c.day) ? { ...c, day: named ?? latest ?? ctx.today } : c));
     const results = calls.map((c) => runTool(ctx, c));
     const ans = await askJson<{ answer: string }>({ ...o, numPredict: 260 }, buildAnswerPrompt(question, results, decision), ANSWER_SCHEMA);
     const why = validateAnswer(ans.value.answer ?? '', question, results);

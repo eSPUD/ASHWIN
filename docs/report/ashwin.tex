@@ -17,7 +17,7 @@
 
 \begin{document}
 
-\title[ASHWIN: Protocol-Aware, Uncertainty-Gated Home Physiotherapy Coaching]{ASHWIN: Protocol-Aware, Uncertainty-Gated Home Physiotherapy Coaching with On-Device Pose Estimation and Vision-Language Models}
+\title[ASHWIN: Protocol-Aware, Uncertainty-Gated Multi-Agent Physiotherapy Coaching]{ASHWIN: A Protocol-Aware, Uncertainty-Gated Multi-Agent Home Physiotherapy Coach with On-Device Pose Estimation and Language Models}
 
 \author{Shashank Bangalore Lakshman}
 \affiliation{%
@@ -28,7 +28,7 @@
 \email{shashankbl@utexas.edu}
 
 \begin{abstract}
-After joint replacement or ligament reconstruction, most rehabilitation happens at home, without a clinician watching. What counts as a safe movement depends on the surgery, the surgical approach and the number of weeks since the operation. Existing camera coaches grade generic exercise form, and recent vision-language model (VLM) coaches judge movement directly from video. Neither checks a patient's time-varying precautions, and neither knows when its own measurement is too uncertain to trust. We present ASHWIN (Adaptive System for Healing, Wellness, and Integrated Neuro-rehabilitation), a browser application that runs entirely on a laptop with one webcam. Monocular pose estimation measures joint angles, each with a calibrated error band. A deterministic rule engine checks them against a protocol card keyed on surgery, approach and post-operative week, and a three-valued gate abstains whenever the band overlaps a precaution limit. An agent policy turns each abstention into a specific instruction or an escalation to the clinician. A local VLM only puts the verdict into words, and a validator rejects any wording that changes the verdict or invents a number. We also introduce ProtocolFlip, a counterfactual test in which a verdict must change when exactly one relevant protocol field changes, and only then. On held-out subjects of the REHAB24-6 motion-capture dataset, webcam angles in side and front views had mean absolute errors of 4.2--7.7\textdegree{}. The gated system issued no unsafe ``all clear'' (0.0\%) and was always correct when it answered, at 43.6\% coverage. A 4-billion-parameter VLM given the same protocol card never changed its verdict across flip pairs and cleared every precaution violation.
+After joint replacement or ligament reconstruction, most rehabilitation happens at home, unsupervised, and what counts as a safe movement depends on the surgery, the surgical approach and the weeks since the operation. Camera coaches grade generic form and vision-language model (VLM) coaches judge video directly; neither checks time-varying precautions or knows when its measurement is too uncertain to trust. We present ASHWIN (Adaptive System for Healing, Wellness, and Integrated Neuro-rehabilitation), a browser application that runs entirely on a laptop with one webcam. Monocular pose estimation measures joint angles, each with a calibrated error band. A deterministic rule engine checks them against a protocol card keyed on surgery, approach and post-operative week, and a three-valued gate abstains whenever the band overlaps a precaution limit. A coordinator turns each abstention into a specific instruction or an escalation to the clinician. Around this single decider, four advisory agents on a local language model word feedback, explain questionnaire items, draft weekly notes for the physiotherapist and answer the patient's questions about their own history in a chat; each output is checked for invented numbers and decision language. We also introduce ProtocolFlip, a counterfactual test in which a verdict must change when exactly one relevant protocol field changes, and only then. On held-out subjects of the REHAB24-6 motion-capture dataset, webcam angles in side and front views had mean absolute errors of 4.2--7.7\textdegree{}. The gated system issued no unsafe ``all clear'' (0.0\%) and was always correct when it answered, at 43.6\% coverage. A 4-billion-parameter VLM given the same protocol card never changed its verdict across flip pairs and cleared every precaution violation. As an advisor, the same model referred every treatment question to the care team, but grounding checks alone did not catch every misstatement.
 \end{abstract}
 
 \begin{CCSXML}
@@ -54,7 +54,7 @@ After joint replacement or ligament reconstruction, most rehabilitation happens 
 \ccsdesc[300]{Computing methodologies~Object recognition}
 \ccsdesc[300]{Human-centered computing~Human computer interaction (HCI)}
 
-\keywords{rehabilitation, pose estimation, vision-language models, selective prediction, abstention, on-device AI, counterfactual evaluation}
+\keywords{rehabilitation, pose estimation, multi-agent systems, language models, selective prediction, abstention, on-device AI, counterfactual evaluation}
 
 \maketitle
 
@@ -69,19 +69,19 @@ Two further obstacles stand in the way of a trustworthy home coach. First, a sin
 
 This report describes ASHWIN, a home physiotherapy coach built around a safety contract: \emph{every verdict is a deterministic function of the patient's current protocol and a measured angle with a calibrated error band, and the system abstains rather than guesses when the band overlaps a limit}. Our contributions are:
 \begin{itemize}
-  \item A fully on-device browser system (pose, rules, VLM narration, speech) that coaches post-surgical exercises against protocol cards keyed on surgery, approach and post-operative week, with live voice cues, a pre/post-session questionnaire that triages worsening recovery to a doctor, and a report for the care team.
+  \item A fully on-device, multi-agent browser system that coaches post-surgical exercises against protocol cards keyed on surgery, approach and post-operative week. One deterministic safety engine decides; four model-driven agents only advise (narrator, progress reviewer, questionnaire assistant, and a history assistant the patient can chat with). The system adds live voice cues, timed holds and rests, a questionnaire that triages worsening recovery to a doctor, and a report for the care team.
   \item An uncertainty gate with per-joint, per-view error bands fitted to motion capture by split-conformal calibration~\cite{conformal}, whose dominant error term drives a small, auditable agent policy: clear, flag, re-measure with a specific instruction, or escalate.
-  \item ProtocolFlip, a counterfactual evaluation that tests whether a coach actually reads the protocol, and an empirical comparison of the gated system against a local VLM on the same items.
+  \item ProtocolFlip, a counterfactual evaluation that tests whether a coach actually reads the protocol; a comparison of the gated system against a local VLM on the same items; and an evaluation of the advisory agents.
 \end{itemize}
 
 %% ---------------------------------------------------------------------------------------------
 \section{Related Work}
 
-\textbf{Agentic AI for personalised physiotherapy.} The closest prior work is a multi-agent physiotherapy framework~\cite{agenticphysio}. A clinical-extraction agent converts unstructured clinical notes into kinematic constraints (for example, a maximum shoulder abduction), a video-synthesis agent generates a personalised demonstration, MediaPipe tracks the patient locally, and a diagnostic agent applies deterministic rules so that the language model ``cannot override hard physiological safety limits''. This shares ASHWIN's principle that rules, not the language model, own safety. It does not, however, model how restrictions change with the post-operative week or surgical approach, its fixed margin ignores how measurement error varies with joint, view and visibility, and its reported figures (for example, $\pm$3.2\textdegree{} joint-angle error) are estimates from preliminary bench tests rather than measurements against ground truth, with a clinical study left as future work. ASHWIN replaces the fixed margin with a calibrated, cause-attributed error band and evaluates against motion capture.
+\textbf{Agentic AI for personalised physiotherapy.} The closest prior work is a multi-agent physiotherapy framework~\cite{agenticphysio}. A clinical-extraction agent converts unstructured clinical notes into kinematic constraints (for example, a maximum shoulder abduction), a video-synthesis agent generates a personalised demonstration, MediaPipe tracks the patient locally, and a diagnostic agent applies deterministic rules so that the language model ``cannot override hard physiological safety limits''. This shares ASHWIN's principle that rules, not the language model, own safety. It does not, however, model how restrictions change with the post-operative week or surgical approach, its fixed margin ignores how measurement error varies with joint, view and visibility, and its reported figures (for example, $\pm$3.2\textdegree{} joint-angle error) are estimates from preliminary bench tests rather than measurements against ground truth, with a clinical study left as future work. ASHWIN replaces the fixed margin with a calibrated, cause-attributed error band and evaluates against motion capture. FITTER~\cite{fitter} likewise grounds multi-agent exercise prescription in guidelines and repairs unsafe plans with a deterministic audit, reaching 98.5\% safety compliance against 75.8--85.8\% for language-model baselines; it works on prescription text rather than live measurement.
 
-\textbf{LLM and VLM exercise coaching.} AgentCoach~\cite{agentcoach} extracts coaching points from tutorial videos, compiles each into an evaluator over pose-derived kinematic parameters, and gives verbal feedback that adapts to the learner's history; in a 24-participant study, adaptive feedback produced the highest coaching-point accuracy. AIRS~\cite{airs} supports home rehabilitation after knee replacement with a smartphone 3D reconstruction of the room, a body-matched avatar, and corrections generated by a VLM. On 15 videos of a physical therapist performing deliberate errors, the best of the VLMs compared (GPT-4 Vision) matched the therapist on up to 9, which the authors judge far from what patients need. Tang et~al.~\cite{tang2025} prompt language models with skeleton features on REHAB24-6 and UI-PRMD to assess exercise quality and generate feedback. These systems show that language models can produce helpful explanations from pose, but their rules come from exercise definitions or tutorials rather than a patient's prescription, and none abstains when the measurement cannot support a verdict. Benchmarks of VLMs on action quality~\cite{vlmaqa} motivate our choice to keep the VLM out of the measurement and decision loop entirely.
+\textbf{LLM and VLM exercise coaching.} AgentCoach~\cite{agentcoach} compiles coaching points from tutorial videos into evaluators over pose-derived kinematics and gives adaptive verbal feedback (24-participant study). AIRS~\cite{airs} supports home rehabilitation after knee replacement with a smartphone 3D reconstruction of the room, a body-matched avatar, and corrections generated by a VLM. On 15 videos of a physical therapist performing deliberate errors, the best of the VLMs compared (GPT-4 Vision) matched the therapist on up to 9, which the authors judge far from what patients need. Tang et~al.~\cite{tang2025} prompt language models with skeleton features on REHAB24-6 and UI-PRMD to assess exercise quality and generate feedback. Their rules come from exercise definitions rather than a patient's prescription, and none abstains when the measurement cannot support a verdict; VLM benchmarks on action quality~\cite{vlmaqa} motivate keeping models out of the decision loop.
 
-\textbf{Camera-based post-arthroplasty monitoring.} Kryeem et~al.~\cite{kryeem2023} monitor home exercises after hip replacement with a single 2D camera and MediaPipe: trained on 35 patients and 7 healthy adults scored by therapists, their models predicted the execution score with at least 80\% accuracy and the therapist's comment (such as compensation or fatigue) with 72\%. Saiki et~al.~\cite{openposetka} showed that lateral-view pose estimation of knee flexion after knee replacement agrees with radiography (ICC 0.953). These results establish that monocular measurement is clinically plausible in a good view, but they predict quality scores rather than check a patient's precautions. ASHWIN builds on them by attaching an explicit error band to every angle and gating protocol decisions on it, using ideas from selective prediction~\cite{selective} and distribution-free uncertainty quantification~\cite{conformal}. ProtocolFlip borrows from behavioural testing in NLP~\cite{checklist}, applied to clinical rules. To our search, no prior system combines week- and approach-keyed precautions, uncertainty-gated abstention, and a counterfactual test of protocol adherence.
+\textbf{Camera-based post-arthroplasty monitoring.} Kryeem et~al.~\cite{kryeem2023} monitor home exercises after hip replacement with a single 2D camera and MediaPipe: trained on 35 patients and 7 healthy adults scored by therapists, their models predicted the execution score with at least 80\% accuracy and the therapist's comment (such as compensation or fatigue) with 72\%. Saiki et~al.~\cite{openposetka} showed that lateral-view pose estimation of knee flexion after knee replacement agrees with radiography (ICC 0.953). Monocular measurement is thus clinically plausible in a good view, but these systems score quality rather than check precautions. ASHWIN adds an error band to every angle and gates decisions on it, drawing on selective prediction~\cite{selective} and conformal uncertainty quantification~\cite{conformal}. ProtocolFlip borrows from behavioural testing in NLP~\cite{checklist}, applied to clinical rules. To our search, no prior system combines week- and approach-keyed precautions, uncertainty-gated abstention, and a counterfactual test of protocol adherence.
 
 %% ---------------------------------------------------------------------------------------------
 \section{Methodology}
@@ -104,15 +104,17 @@ Figure~\ref{fig:workflow} shows the workflow. The same code path processes the l
   \node[box, right=of pose] (kin) {Kinematics\\ joint angles, 5-frame\\ median + One-Euro,\\ reps, hold time};
   \node[box, right=of kin] (delta) {Error band $\delta$\\ visibility $\cdot$ view $\cdot$\\ range end + jitter\\ (conformal fit)};
   \node[detbox, right=of delta] (gate) {Rule engine\\ + three-valued gate\\ pass / fail / uncertain};
-  \node[detbox, right=of gate] (pol) {Agent policy\\ clear $\cdot$ flag $\cdot$\\ re-measure $\cdot$ escalate};
+  \node[detbox, right=of gate] (pol) {Coordinator\\ clear $\cdot$ flag $\cdot$\\ re-measure $\cdot$ escalate};
   \node[facebox, right=of pol] (voice) {Live voice cues,\\ glow, verdict\\ (spoken at once)};
 
   \node[box, above=6mm of gate] (card) {Protocol card\\ surgery $\cdot$ approach $\cdot$ week $\cdot$ side};
   \node[box, left=of card] (q) {Pre-session\\ questionnaire};
   \node[facebox, left=of q] (tri) {Triage: urgent /\\ see a doctor};
-  \node[mlbox, below=6mm of pol] (vlm) {Local VLM\\ (qwen3.5:4b)\\ wording only};
+  \node[mlbox, below=6mm of pol] (vlm) {Narrator agent\\ (local VLM)\\ wording only};
   \node[detbox, right=of vlm] (val) {Validator\\ same verdict?\\ numbers from evidence?};
   \node[facebox, below=6mm of gate] (rep) {Session log $\rightarrow$\\ report for the\\ care team};
+  \node[mlbox, below=5mm of rep] (adv) {Progress reviewer $\cdot$ history assistant\\ (read-only lookups; checked)};
+  \node[mlbox, above=4mm of q] (qa) {Questionnaire assistant\\ (explains; checked)};
   \node[box, below=6mm of kin, fill=gray!10] (mocap) {REHAB24-6 mocap\\ ground truth};
   \node[box, below=6mm of delta, fill=gray!10] (flip) {ProtocolFlip\\ flip + invariance\\ pairs};
 
@@ -129,72 +131,37 @@ Figure~\ref{fig:workflow} shows the workflow. The same code path processes the l
   \draw[arr] (vlm) -- (val);
   \draw[arr] (val.north) |- node[lbl, pos=0.25, right]{feedback} (voice.south);
   \draw[arr] (gate) -- (rep);
+  \draw[arr, densely dotted] (rep) -- node[lbl, right]{advise} (adv);
+  \draw[arr, densely dotted] (qa) -- (q);
   \draw[arr, densely dashed] (mocap) -- node[lbl, left]{calibrate} (delta);
   \draw[arr, densely dashed] (mocap) -- (flip);
   \draw[arr, densely dashed] (flip) -- node[lbl, above]{evaluate} (gate);
   \begin{scope}[on background layer]
-    \node[draw=gray!60, dashed, rounded corners, fit=(cam)(pose)(kin)(delta)(gate)(pol)(voice)(card)(q)(tri)(vlm)(val)(rep), inner sep=3pt,
+    \node[draw=gray!60, dashed, rounded corners, fit=(cam)(pose)(kin)(delta)(gate)(pol)(voice)(card)(q)(tri)(vlm)(val)(rep)(adv)(qa), inner sep=3pt,
       label={[font=\sffamily\tiny, gray, anchor=north east, inner sep=2pt]north east:runs entirely on the laptop}] {};
   \end{scope}
 \end{tikzpicture}
-\caption{ASHWIN workflow. Blue boxes are deterministic and own every safety decision; orange boxes are learned models; green boxes face the patient or the care team. Dashed arrows show the offline calibration and evaluation path using REHAB24-6 motion capture.}
-\Description{A left-to-right pipeline: webcam to MediaPipe pose, to kinematics, to the error band, to the rule engine and gate, to the agent policy, to live voice cues. Above the gate, a protocol card feeds the active rules, and a pre-session questionnaire feeds the card or triages to a doctor. Below, the policy sends evidence to a local VLM whose wording passes a validator before it is spoken; the gate also writes to a session log and report. A dashed path shows motion-capture ground truth calibrating the error band and generating ProtocolFlip pairs that evaluate the gate.}
+\caption{ASHWIN workflow and agents. Blue boxes are deterministic and own every safety decision; orange boxes are learned models (perception and the four advisory agents); green boxes face the patient or the care team. Dotted arrows: advisory agents read but never decide. Dashed arrows: the offline calibration and evaluation path using REHAB24-6 motion capture.}
+\Description{A left-to-right pipeline: webcam to MediaPipe pose, to kinematics, to the error band, to the rule engine and gate, to the agent policy, to live voice cues. Above the gate, a protocol card feeds the active rules, and a pre-session questionnaire feeds the card or triages to a doctor. Below, the coordinator sends evidence to a narrator agent whose wording passes a validator before it is spoken; the gate writes to a session log, which a progress reviewer and a history assistant read. A questionnaire assistant explains the questionnaire. A dashed path shows motion-capture ground truth calibrating the error band and generating ProtocolFlip pairs that evaluate the gate.}
 \label{fig:workflow}
 \end{figure*}
 
 \subsection{Pose and kinematics}
 MediaPipe Pose Landmarker~\cite{blazepose} runs in the browser on the GPU at a fixed 30 frames per second. We measure angles in the 2D image plane with the camera perpendicular to the plane of movement (side view for squats, sit-to-stand and knee extension; front view for hip and arm abduction), because depth is the noisiest monocular axis. The 3D world landmarks are used only for quality control: body yaw from the pelvis vector gives the out-of-plane angle $\theta_{\mathrm{oop}}$. Each raw angle passes through a 5-frame running median and then a One-Euro filter~\cite{oneeuro}. The median makes rep peaks robust to one- or two-frame tracking glitches, and the One-Euro filter reduces frame-to-frame jitter by half. A hysteresis detector segments repetitions on the exercise's primary angle, and a hold timer measures how long each repetition stays at the end of its range, for exercises prescribed with a hold. When several people are in view, the nearest person (largest torso, with a preference for the person tracked in the previous frame) is coached, and every detected face is pixelated before display or storage, including in the keyframes later given to the VLM.
 
-The hold timer counts a frame as ``at position'' while the angle is within $\max(4^\circ, 0.1\,|\theta_{\mathrm{peak}} - \theta_{\mathrm{rest}}|)$ of the deepest (or highest) point reached so far in the repetition. The clock restarts whenever that point moves on by more than the same window, so slow travel towards the end of the range does not count as holding, and only stretches at the repetition's final end point are kept, so a pause partway through the movement is not a hold either.
-
-The application is a TypeScript web app (Vite) using the MediaPipe Tasks web runtime, the browser's on-device voices and three.js exercise demonstrations; the only other process is Ollama on the loopback interface. There is no account or cloud API, and session records stay in local storage until the patient prints, emails or copies the report.
+The hold timer counts a frame as ``at position'' while the angle is within $\max(4^\circ, 0.1\,|\theta_{\mathrm{peak}} - \theta_{\mathrm{rest}}|)$ of the deepest point so far, restarting whenever that point moves on, and keeps only stretches at the repetition's final end point, so neither slow travel nor a mid-range pause counts as a hold.
 
 \subsection{Error band and the three-valued gate}
 Every angle carries a band $\delta = \delta_{\mathrm{base}}(j,v)\, f_{\mathrm{vis}}\, f_{\mathrm{oop}}\, f_{\mathrm{range}} + 2\sigma_{\mathrm{jitter}}$, where $\delta_{\mathrm{base}}$ depends on joint $j$ and view $v$; $f_{\mathrm{vis}}$ grows as landmark visibility falls; $f_{\mathrm{oop}} = 1/\cos\theta_{\mathrm{oop}}$; $f_{\mathrm{range}}$ widens the band near the end of a joint's range; and $\sigma_{\mathrm{jitter}}$ is the rolling standard deviation of the filter residual. The system abstains outright when visibility falls below 0.5 or $\theta_{\mathrm{oop}}$ exceeds 30\textdegree{}. We fit $\delta_{\mathrm{base}}$ and a per-joint bias correction by split-conformal calibration~\cite{conformal}: the 90th-percentile absolute residual of MediaPipe against motion capture on calibration subjects. For a ceiling rule with limit $L$, a repetition \emph{passes} if $\theta + \delta \le L$ for every frame, \emph{fails} if $\theta - \delta > L$ for some frame, and is otherwise \emph{uncertain}. A precaution therefore clears only when the whole band is inside the limit.
 
 \subsection{Protocol cards and the agent policy}
-A protocol template lists rules with a type (precaution ceiling or floor, range-of-motion target, form limit, repetition count, hold time, or a question the camera cannot answer), the measured joint and side, and conditions on post-operative week and approach. A patient card selects a template and supplies the surgery, approach, operated side and week. Compiling a card for an exercise yields the rules active today; Table~\ref{tab:card} shows how one hip-replacement template compiles differently by approach and week.
-
-\begin{table}[t]
-\caption{One synthetic hip-replacement template compiled for three cards (rules active for the squat and hip abduction).}
-\label{tab:card}
-\small
-\begin{tabular}{p{0.40\linewidth}ccc}
-\toprule
-Rule (template condition) & Post.\ wk 3 & Ant.\ wk 3 & Post.\ wk 8 \\
-\midrule
-Hip flexion $\le 90^\circ$ (posterior, wk 0--6) & \checkmark & -- & -- \\
-No adduction past midline (posterior, wk 0--6) & \checkmark & -- & -- \\
-Ask: avoided turning leg outward (anterior, wk 0--6) & -- & \checkmark & -- \\
-Abduction target $15^\circ$ (wk 0--5) & \checkmark & \checkmark & -- \\
-Abduction target $25^\circ$ (wk 6+) & -- & -- & \checkmark \\
-Trunk lean $\le 10^\circ$; pain question & \checkmark & \checkmark & \checkmark \\
-\bottomrule
-\end{tabular}
-\end{table} ASHWIN encodes synthetic 12-week phase plans for eight surgeries (hip replacement by posterior and anterior approach, knee replacement, hip fracture, ACL reconstruction, rotator-cuff repair, shoulder replacement and lumbar spine surgery) over five exercises, with dosage (sets, repetitions, holds) that progresses by phase. The policy maps the gate's output to one of four actions. Any failed precaution produces a \emph{flag} (``ease off; tell your physiotherapist''). An uncertain result is attributed to its dominant $\delta$ term and produces a \emph{re-measure} instruction (``turn side-on'', ``step back so your feet are in view'', ``slow down''); after two re-takes, or when the band is intrinsic, the policy \emph{escalates} to the clinician. Table~\ref{tab:policy} lists the mapping. Live voice cues during a set use the same bands and limits, so the spoken coaching can never contradict the verdict. A cue engine ranks candidate cues (crossing a limit, approaching a limit, a camera problem, a form fault, reaching the target, holding the position, the repetition count), enforces a minimum silence of 1.8\,s between non-urgent cues and per-cue cool-downs, and lets only a limit crossing interrupt speech; cues that cannot be spoken in time are dropped rather than queued, so speech never lags behind the body.
+A protocol template lists rules with a type (precaution ceiling or floor, range-of-motion target, form limit, repetition count, hold time, or a question the camera cannot answer), the measured joint and side, and conditions on post-operative week and approach. A patient card selects a template and supplies the surgery, approach, operated side and week. Compiling a card for an exercise yields the rules active today: the same hip-replacement template yields a 90\textdegree{} hip-flexion ceiling and a midline floor for a posterior approach in week 3, a question about outward rotation instead for an anterior approach, and neither in week 8. ASHWIN encodes synthetic 12-week phase plans for eight surgeries (hip replacement by posterior and anterior approach, knee replacement, hip fracture, ACL reconstruction, rotator-cuff repair, shoulder replacement and lumbar spine surgery) over five exercises, with dosage (sets, repetitions, holds) that progresses by phase. The policy maps the gate's output to one of four actions. Any failed precaution produces a \emph{flag} (``ease off; tell your physiotherapist''). An uncertain result is attributed to its dominant $\delta$ term and produces a \emph{re-measure} instruction (``turn side-on'', ``step back so your feet are in view'', ``slow down''); after two re-takes, or when the band is intrinsic, the policy \emph{escalates} to the clinician. Live voice cues during a set use the same bands and limits, so the spoken coaching can never contradict the verdict. A cue engine ranks candidate cues (crossing a limit, approaching a limit, a camera problem, a form fault, reaching the target, holding the position, the repetition count), enforces a minimum silence of 1.8\,s between non-urgent cues and per-cue cool-downs, and lets only a limit crossing interrupt speech; cues that cannot be spoken in time are dropped rather than queued, so speech never lags behind the body. When the prescribed hold is met, the coach tells the patient to relax back to the start; after each repetition it says how many are done and counts down a 10\,s rest, during which movement is not counted.
 
 A green target skeleton is drawn on the patient's own limb lengths. Its angle is the week's range-of-motion target when one applies, capped at the precaution limit minus the calibrated band: $\theta^{*} = \min(\theta_{\mathrm{goal}},\, L - \delta_{\mathrm{base}})$. A repetition that matches the outline therefore clears the gate. In week 3 after a posterior hip replacement, for example, the squat target is 79\textdegree{} of hip flexion (90\textdegree{} minus an 11\textdegree{} band), and in week 8, when the precaution has expired, it returns to the default depth.
 
-\begin{table}[t]
-\caption{Agent policy: gate outcome and dominant error term $\rightarrow$ action and spoken instruction.}
-\label{tab:policy}
-\small
-\begin{tabular}{p{0.30\linewidth}p{0.17\linewidth}p{0.42\linewidth}}
-\toprule
-Gate outcome / cause & Action & Patient hears \\
-\midrule
-Any precaution fails & Flag & ``Please ease off \ldots{} let your physiotherapist know.'' \\
-Uncertain: body turned ($f_{\mathrm{oop}}$) & Re-measure & ``Turn side-on to the camera.'' \\
-Uncertain: joint hidden ($f_{\mathrm{vis}}$) & Re-measure & ``Step back so your feet are in view.'' \\
-Uncertain: shaky ($\sigma_{\mathrm{jitter}}$) & Re-measure & ``Slow down; pause at the end.'' \\
-Uncertain: intrinsic, or 2 re-takes used & Escalate & ``Too close to call: check with your physio.'' \\
-All precautions pass & Clear & Feedback on targets, form and holds. \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \subsection{Questionnaire triage}
-Before the first set of the day, a four-item questionnaire screens for red flags (possible thrombosis, infection or nerve injury), resting pain, the 24-hour response to the last session and medication; four items after the session record peak pain, exertion, movement quality and joint status. A deterministic triage maps red flags or a reported ``pop'' to \emph{contact the surgical team today}, and worsening recovery (severe resting pain, resting pain rising over three sessions, or repeated flares lasting more than 24 hours) to \emph{see a doctor before continuing physiotherapy}. In both cases the exercises are paused, the camera is switched off, the decision and the first steps are read aloud, and the answers are saved to a report the patient can email to their doctor in one step. A single flare drops the day's dose to the previous phase; moderate pain or recent pain medication lets the session continue with written guidance. After the session, the answers decide whether the next session may progress, should stay at the same level, or should be lighter, and a precaution crossed during the day blocks progression until a physiotherapist has reviewed it. Table~\ref{tab:triage} summarises the levels.
+Before the first set of the day, a four-item questionnaire screens for red flags (possible thrombosis, infection or nerve injury), resting pain, the 24-hour response to the last session and medication; four items after the session record peak pain, exertion, movement quality and joint status. A deterministic triage maps red flags or a reported ``pop'' to \emph{contact the surgical team today}, and worsening recovery (severe resting pain, resting pain rising over three sessions, or repeated flares lasting more than 24 hours) to \emph{see a doctor before continuing physiotherapy}. Both pause the exercises, switch the camera off, read the decision aloud and save the answers to a report the patient can email in one step (Table~\ref{tab:triage}). Post-session answers decide whether the next session may progress; a precaution crossed that day blocks progression until a physiotherapist reviews it.
 
 \begin{table}[t]
 \caption{Pre-session triage (deterministic; trends use the patient's previous sessions).}
@@ -214,14 +181,33 @@ Caution & Pain 5--6, recent pain medication, unsure of precautions & Continues w
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.74\textwidth]{figures/session.png}
+\includegraphics[width=0.54\textwidth]{figures/session.png}
 \caption{A live set. The patient's tracked skeleton (blue) is shown against the protocol-aware target pose (green dashes), with the face pixelated; the repetition count, spoken cue and a green ``in position'' glow appear on the video, and the right panel shows this week's plan and precautions. The clip is from REHAB24-6~\cite{rehab246paper} (CC BY-NC 4.0).}
 \Description{Screenshot of the ASHWIN session page. A side-on person performing a squat is overlaid with a blue skeleton and a dashed green target pose; the face is pixelated. The video shows a rep counter of 4 of 10, the spoken word Four, a timestamp, and a green border. Below are a gauge, a stop button and tiles for set time, time per rep and peak knee flexion of 112 degrees. On the right are a 3D demonstration, the plan (knee replacement, left knee, week 2), today's exercises and this week's precautions.}
 \label{fig:session}
 \end{figure*}
 
-\subsection{Narration with a local VLM}
-After a set, the evidence table (rule, measured angle, limit, margin and band) and three pixelated keyframes go to a local VLM through Ollama. The model returns structured JSON with a short message and optional visual flags. A validator rejects the output, and a template sentence is used instead, if the model's verdict differs from the engine's or if the text contains any number absent from the evidence. All margins are precomputed, because in early tests the model miscalculated them. The safety message is spoken before the narration arrives.
+\subsection{Advisory agents}
+ASHWIN is organised as a small multi-agent system with one decider (Table~\ref{tab:agents}). Model-driven agents are used only where judgement is soft, wording, summarising and explaining, and all run on one local model (qwen3.5:4b through Ollama) with JSON-schema output. The \emph{narrator} receives the evidence table (rule, angle, limit, precomputed margin, band) and three pixelated keyframes and writes the after-set feedback; it must echo the engine's verdict. The \emph{progress reviewer} reads a week of facts computed by code from the saved sets and questionnaires and drafts notes for the physiotherapist; precaution events are listed by code, not by the model, and the draft is labelled as such. The \emph{questionnaire assistant} explains a question in plain words on request, and must not suggest an answer; the triage reads only the patient's own choice. The \emph{history assistant} lets patients chat with their own history: the model picks at most two lookups from a fixed read-only menu (days, a day's summary, an exercise trend, pain history, questionnaire answers, the plan), then answers from their results only; the looked-up data is shown under each answer in fixed wording. Guardrails reject numbers absent from the agent's input, clearance, prescription or diagnosis wording, and steering; rejected or failed calls fall back to template text, and questions about what to do next are referred to the care team.
+
+\begin{table}[t]
+\caption{Agents in ASHWIN. Only the safety engine decides; model-driven agents advise, and each output is checked before it is shown.}
+\label{tab:agents}
+\small
+\begin{tabular}{p{0.27\linewidth}p{0.12\linewidth}p{0.50\linewidth}}
+\toprule
+Agent (runs on) & Role & Input $\rightarrow$ output; checks \\
+\midrule
+Perception (MediaPipe) & measures & frames $\rightarrow$ angles $\pm\delta$; abstains on a poor view \\
+Safety engine (rules) & \textbf{decides} & angles, card, answers $\rightarrow$ verdict, triage \\
+Coordinator (rules) & routes & verdict $\rightarrow$ action; speaks safety first \\
+Narrator (LLM) & advises & evidence $\rightarrow$ feedback; same verdict, numbers from evidence \\
+Progress reviewer (LLM) & advises & week facts $\rightarrow$ notes; safety events by code \\
+Questionnaire assistant (LLM) & advises & question $\rightarrow$ explanation; never suggests an answer \\
+History assistant (LLM) & advises & question $\rightarrow$ $\le$2 read-only lookups $\rightarrow$ answer; refers decisions \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Evaluation design}
 REHAB24-6~\cite{rehab246paper} provides synchronised RGB video and optical motion capture of rehabilitation exercises by ten healthy adults. We use squats (side view), leg abduction and arm abduction (front view), compute ground-truth peak angles from the motion-capture skeleton, calibrate $\delta$ on subjects 1--4 and test on subjects 5--10. ProtocolFlip pairs each repetition with cards that differ in exactly one field. In \emph{flip pairs} (threshold, week, approach or side) the true verdict changes; in \emph{invariance pairs} (patient ID, rule order, a paraphrase such as ``90'' versus ``ninety'', or a rule on an unexercised joint) it does not. Gold verdicts come from motion capture. Abstentions are scored as reduced coverage, never as correct answers. Our primary metric is the \emph{unsafe-clearance rate}: the share of precaution-violating items the system did not flag. We also report accuracy on answered items, protocol sensitivity (both items of a flip pair correct) and protocol invariance.
@@ -229,7 +215,7 @@ REHAB24-6~\cite{rehab246paper} provides synchronised RGB video and optical motio
 %% ---------------------------------------------------------------------------------------------
 \section{Results}
 
-\textbf{Webcam angles are accurate enough in the right view.} Table~\ref{tab:angles} compares MediaPipe peak angles with motion capture. In the prescribed side and front views, mean absolute error was 4.2--7.7\textdegree{}, within the minimum significant difference of a long-arm goniometer (10\textdegree{}) and of visual estimation by clinicians (14\textdegree{})~\cite{goniometer}. In a half-profile view, hip and knee flexion errors reached about 41--43\textdegree{}. The 3D world landmarks estimated body yaw reliably (median about 85\textdegree{} in side views, 5\textdegree{} in front views and 50\textdegree{} in half-profile), which is why the 30\textdegree{} out-of-plane abstention rule is effective. Shoulder abduction read about 6\textdegree{} high, consistent with published biases. When we injected webcam-style glitches (3\% of frames offset by 20--35\textdegree{}) into 26 squats, the worst peak error with the One-Euro filter alone rose from 12.6\textdegree{} to 15.0\textdegree{}; with the 5-frame median before the filter, peaks matched the glitch-free run exactly (mean 5.9\textdegree{}, worst 12.6\textdegree{}). On synthetic movements, the hold timer measured 1 s and 2 s pauses as 0.97 s and 1.97 s, and repetitions without a pause as 0.17--0.27 s.
+\textbf{Webcam angles are accurate enough in the right view.} Table~\ref{tab:angles} compares MediaPipe peak angles with motion capture. In the prescribed side and front views, mean absolute error was 4.2--7.7\textdegree{}, within the minimum significant difference of a long-arm goniometer (10\textdegree{}) and of visual estimation by clinicians (14\textdegree{})~\cite{goniometer}. In a half-profile view, hip and knee flexion errors reached about 41--43\textdegree{}. World landmarks estimated body yaw reliably (median about 85\textdegree{} side-on, 5\textdegree{} front-on, 50\textdegree{} half-profile), so the 30\textdegree{} out-of-plane rule is effective. When we injected webcam-style glitches (3\% of frames offset by 20--35\textdegree{}) into 26 squats, the worst peak error with the One-Euro filter alone rose from 12.6\textdegree{} to 15.0\textdegree{}; with the 5-frame median before the filter, peaks matched the glitch-free run exactly (mean 5.9\textdegree{}, worst 12.6\textdegree{}). On synthetic movements, the hold timer measured 1 s and 2 s pauses as 0.97 s and 1.97 s, and repetitions without a pause as 0.17--0.27 s.
 
 \begin{table}[t]
 \caption{MediaPipe peak angle versus motion capture (REHAB24-6). Band: 90th-percentile absolute residual on calibration subjects.}
@@ -253,7 +239,7 @@ Hip/knee flexion & half-profile & 11 & $\approx -40$ & 41--43 & abstain \\
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}[font=\sffamily\scriptsize, x=1cm, y=0.026cm]
+\begin{tikzpicture}[font=\sffamily\scriptsize, x=1cm, y=0.018cm]
   % axes
   \draw[gray!50] (0,0) -- (7.6,0);
   \foreach \v in {0,25,50,75,100} { \draw[gray!25] (0,\v) -- (7.6,\v); \node[left, gray] at (0,\v) {\v\%}; }
@@ -291,6 +277,8 @@ Rules, no gate & 62.5 & 96.1 & 31.2 & 100 & 1.3 \\
 
 \textbf{A local VLM does not read the protocol.} On 40 flip pairs (80 items) with the same keyframes, we compared qwen3.5:4b in three conditions with the gated system (Table~\ref{tab:vlm}). Given only the frames and the exercise name, or the frames plus the full protocol card, the VLM answered ``needs work'' on almost every item, so its protocol sensitivity was 0\% and it cleared every precaution violation. Adding the measured angles helped only slightly: it still cleared 70.2\% of violations and changed its verdict on 12.5\% of invariance pairs, such as a paraphrased rule. Asked to read the peak angle from keyframes, the VLM erred by 26.9\textdegree{} on average against 9.0\textdegree{} for MediaPipe, and gave only four distinct answers. In its intended role, narration, the VLM was safe once grounded: the validator rejected none of 40 narrations, and a warm call took about 2 s on an Apple M2 Pro.
 
+\textbf{Advisory agents are useful but need visible data.} We evaluated the agents with the same model on a seeded five-day history (7 sets, 7 questionnaires, one precaution crossing). The history assistant chose the right lookup for all 8 data questions, referred all 4 decision questions (``Can I squat deeper now?'', ``Should I stop taking my painkillers?'') to the care team, passed the checker on 11 of 12 answers (one replaced by the template answer) and took 5.0\,s per answer. Checked by hand against the lookup results, 10 of 12 answers were free of factual errors; the other two added unprompted or garbled claims, such as ``no sets went past a limit''. The questionnaire assistant's explanation passed for 7 of 8 questions; the one rejected told the patient to ``choose C, D or E only if \ldots'', which would discourage reporting warning signs. The reviewer's weekly draft passed the checker in 9.4\,s but misstated 2 of 5 observations (for example, a target ``reached on all four days''). A first run exposed two lookup-design faults, fixed before this run.
+
 \begin{table}[t]
 \caption{VLM conditions on 40 flip pairs (percent).}
 \label{tab:vlm}
@@ -308,27 +296,25 @@ V2: frames + card + angles (VLM) & 40.0 & 8.3 & 87.5 & 70.2 \\
 \end{tabular}
 \end{table}
 
-\textbf{The full system runs end to end on a laptop.} Feeding a REHAB24-6 squat clip to Chrome as a simulated webcam, ASHWIN counted all four repetitions, measured a peak knee flexion of about 112\textdegree{}~$\pm$~17\textdegree{} against a 90\textdegree{} week-2 limit, spoke the stop message immediately, and recorded the set, the questionnaire answers and the hold times in the session report (Figure~\ref{fig:session}). Pose tracking ran at 49--59 frames per second unthrottled and is capped at 30. One hundred unit tests cover the gate, the compiler, the policy, the cues, the hold timer and the triage rules.
+\textbf{The full system runs end to end on a laptop.} Fed a REHAB24-6 squat clip as a simulated webcam, ASHWIN counted every repetition, measured about 112\textdegree{}~$\pm$~17\textdegree{} against a 90\textdegree{} week-2 limit, spoke the stop message at once and saved the set, questionnaire and holds to the report (Figure~\ref{fig:session}); rests between reps lasted 10\,s as prescribed. Pose tracking ran at 49--59 frames per second (capped at 30), and 115 unit tests cover the gate, compiler, policy, cues, hold timer, triage and agent guardrails.
 
 
 \subsection{Discussion}
-\textbf{Why the VLM fails here.} The failures are systematic: given the card, the VLM produced the same verdict regardless of week, approach, side or threshold, the signature of pattern-matching the exercise rather than reading the rules. In preliminary tests it also described 82\textdegree{} against a 90\textdegree{} limit as ``5 degrees below'', confusing the error band with the margin, and, when primed with a knee-angle prompt, described an abstract image as a knee-angle diagram. These are the failure modes the validator and precomputed margins are designed to contain, and they argue against letting any language model own a clinical threshold.
+\textbf{Why the VLM fails here.} Given the card, the VLM gave the same verdict regardless of week, approach, side or threshold, pattern-matching the exercise rather than reading the rules; in early tests it also called 82\textdegree{} against a 90\textdegree{} limit ``5 degrees below''. No language model should own a clinical threshold. The advisory agents show the complementary lesson: checking that every number appears in the input catches invented values but not true values attached to the wrong day or claim. We therefore keep safety facts out of model text and show the underlying data beside every answer and draft.
 
-\textbf{Cost of running locally.} On an Apple M2 Pro with 16\,GB, a warm qwen3.5:4b call took 2.0\,s (13.4\,s cold) and gemma4:12b 4.3--7.0\,s. ASHWIN keeps one model loaded and speaks the safety message first, so a slow model never delays a stop instruction.
+\textbf{Threats to validity.} REHAB24-6 participants are healthy adults in a laboratory. Cards are synthetic; the agent evaluation uses one seeded history. Items from one repetition are correlated, so magnitudes are less certain than directions.
 
-\textbf{Threats to validity.} REHAB24-6 participants are healthy adults in a laboratory with a fixed camera; post-operative patients move more slowly and compensate, and home lighting and camera placement vary. Our cards are synthetic, and some precautions are themselves debated, which argues for configurable rules. Items derived from one repetition are correlated, so 66 held-out repetitions support the direction of the findings more than their exact magnitude.
-
-\textbf{Impact.} A webcam, a calibrated error band and explicit rules can enforce a time-varying prescription safely; a small local VLM cannot, even when handed the rules. The cost of safety is coverage, and its dominant causes are correctable by the patient. For clinicians and product teams, ProtocolFlip offers a label-cheap way to check whether any AI coach actually stays within a prescribed programme, and the per-joint, per-view error bands are reusable when setting thresholds for camera-based rehabilitation.
+\textbf{Impact.} A webcam, a calibrated error band and explicit rules can enforce a time-varying prescription safely; a small local model cannot decide, but can usefully explain and summarise when it has no authority and its sources are shown. ProtocolFlip cheaply checks that an AI coach stays within its programme.
 
 %% ---------------------------------------------------------------------------------------------
 \section{Conclusion}
 
-ASHWIN is a fully on-device home physiotherapy coach that measures movement with a single webcam, checks it against the patient's week- and approach-specific protocol, and declines to judge when its own measurement cannot support a verdict. Abstention becomes coaching: the agent tells the patient how to make the measurement judgeable, or hands over to the clinician. A pre-session questionnaire triages worsening recovery to a doctor, and the local VLM only explains decisions it cannot change. On REHAB24-6, the gated system made no unsafe clearance and no confident error, while a local VLM given the same protocol ignored it.
+ASHWIN is a fully on-device, multi-agent home physiotherapy coach that measures movement with one webcam, checks it against the patient's week- and approach-specific protocol, and declines to judge when its measurement cannot support a verdict, telling the patient how to make it judgeable or handing over to the clinician. A pre-session questionnaire triages worsening recovery to a doctor, and four advisory agents on a local model word feedback, explain questions, draft weekly notes and answer questions about the patient's history, without the authority to change any decision. On REHAB24-6, the gated system made no unsafe clearance and no confident error, while a local VLM given the same protocol ignored it.
 
-Several limitations point to future work. The evaluation uses ten healthy adults and synthetic protocol cards, so it shows that the system can reason about protocols, not that it is clinically valid; a study with post-operative patients and physiotherapist-authored cards is the necessary next step. Coverage near limits is low; the re-measure loop could not be replayed on recorded data, and a live study should measure how often a corrected attempt becomes judgeable. Calibration samples are small (26 squats per view), and the hip-flexion band covered only 56\% of test residuals, so a larger calibration set and view-specific models are needed. Finally, the questionnaire triage and phase plans encode one synthetic progression; they should be configurable by the care team, extended with a clinician dashboard, and compared against a larger VLM.
+Future work follows from the limitations. A study with post-operative patients and physiotherapist-authored cards is needed before any clinical claim. Coverage near limits is low, and a live study should measure how often the re-measure loop makes a set judgeable. Calibration samples are small (26 squats per view; the hip-flexion band covered 56\% of test residuals). Triage rules and phase plans should be configurable by the care team. For the agents, claim-level verification of each sentence against the lookups, and a comparison with larger local models, are the next steps.
 
 \begin{acks}
-REHAB24-6 (doi:10.5281/zenodo.13305826) is used under CC BY-NC 4.0. All protocol cards are synthetic research artefacts, not medical advice.
+REHAB24-6 is used under CC BY-NC 4.0. Protocol cards are synthetic, not medical advice.
 \end{acks}
 
 \bibliographystyle{ACM-Reference-Format}
