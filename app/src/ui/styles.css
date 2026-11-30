@@ -844,3 +844,5 @@ a.button.big-cta { padding: 12px 24px; font-size: 15px; font-weight: 500; }
 @media (max-width: 900px) { .rep-q { grid-template-columns: 1fr; } }
 @media print { .rep-q-card { break-inside: avoid; } }
 .rep-notes b.bad { color: var(--bad); }
+.qn-listen { margin-left: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--soft); font: inherit; font-size: 12px; cursor: pointer; }
+.qn-listen:hover { border-color: var(--accent); color: var(--fg); }

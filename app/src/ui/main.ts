@@ -23,7 +23,7 @@ import { HOLD_GRACE_S } from '../core/rules';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
-import { currentVoice, femaleVoices, onVoices, say, sayCue, setSpeech, setVoice, speechDone } from './speech';
+import { currentVoice, femaleVoices, onVoices, say, sayCue, sayWhenAllowed, setSpeech, setVoice, speechDone } from './speech';
 import { Dashboard, RepStatus } from './dashboard';
 import { Box, FaceTracker, MultiFaceTracker, faceBox, pixelate } from './privacy';
 import { pickNearest } from '../core/select';
@@ -615,7 +615,18 @@ function loadQuestionnaires() {
   if (restWeek()) return;
   if (blockedToday()) qn = { part: 'pre', i: QUESTIONS.pre.length, answers: state.pre!.answers }; // keep the hold message on screen
   else if (!state.pre) qn = { part: 'pre', i: 0, answers: {} };
-  if (qn) renderQn(false);
+  if (!qn) return;
+  renderQn(false);
+  // Tell the patient, out loud, that the questions must be answered before exercising.
+  if (!blockedToday()) sayWhenAllowed(`${qnIntro('pre')} ${QUESTIONS.pre[0].text}`, () => qn?.part === 'pre' && qn.i === 0);
+}
+
+/** Spoken when a questionnaire opens. */
+function qnIntro(part: Part): string {
+  const n = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'][QUESTIONS[part].length] ?? String(QUESTIONS[part].length);
+  return part === 'pre'
+    ? `Before we start, please fill in ${n} quick questions on the screen. Your answers keep today's session safe. Question one.`
+    : `Well done. Before you finish, please fill in ${n} quick questions on the screen about today's session. Question one.`;
 }
 
 const blockedToday = () => !!state.pre && (state.pre.outcome.action === 'halt' || state.pre.outcome.action === 'hold');
@@ -636,7 +647,8 @@ function syncFinishButton() {
 function openQuestionnaire(part: Part) {
   if (state.phase !== 'idle' && state.phase !== 'review') return;
   qn = { part, i: 0, answers: {} };
-  renderQn();
+  renderQn(false);
+  say(`${qnIntro(part)} ${QUESTIONS[part][0].text}`, true);
 }
 
 function closeQn() {
@@ -655,7 +667,7 @@ function renderQn(speak = true) {
   const q = qs[qn.i];
   const chosen = qn.answers[q.id] ?? [];
   box.innerHTML = `${head}
-    <div class="qn-progress"><span>Question ${qn.i + 1} of ${qs.length}</span><span class="qn-dots">${qs.map((_, k) => `<i class="${k < qn!.i ? 'done' : k === qn!.i ? 'now' : ''}"></i>`).join('')}</span></div>
+    <div class="qn-progress"><span>Question ${qn.i + 1} of ${qs.length}<button type="button" class="qn-listen" id="qn-listen" title="Read this question aloud">🔊 Read aloud</button></span><span class="qn-dots">${qs.map((_, k) => `<i class="${k < qn!.i ? 'done' : k === qn!.i ? 'now' : ''}"></i>`).join('')}</span></div>
     <h3 class="qn-q">${esc(q.text)}</h3>
     ${q.multi ? '<p class="qn-hint">Choose all that apply, then press Next.</p>' : ''}
     <div class="qn-options">${q.options.map((o) => `<button type="button" class="qn-opt${chosen.includes(o.id) ? ' chosen' : ''}" data-id="${o.id}" aria-pressed="${chosen.includes(o.id)}"><span class="qn-letter">${o.id}</span><span class="qn-text"><b>${esc(o.label)}</b>${o.detail ? `<small>${esc(o.detail)}</small>` : ''}</span></button>`).join('')}</div>
@@ -674,6 +686,11 @@ function renderQn(speak = true) {
       setTimeout(() => { if (qn) { qn.i++; renderQn(); } }, 250); // brief confirmation, then the next question
     }
   }));
+  box.querySelector<HTMLButtonElement>('#qn-listen')!.onclick = () => {
+    if (!qn) return;
+    const opts = q.options.map((o) => `${o.id}: ${o.label}`).join(' ');
+    say(`${qn.i === 0 ? `${qnIntro(qn.part)} ` : ''}${q.text} ${opts}`.replace(/(\d+)\s*[–-]\s*(\d+)/g, '$1 to $2'), true);
+  };
   const back = box.querySelector<HTMLButtonElement>('#qn-back');
   if (back) back.onclick = () => { if (qn && qn.i > 0) { qn.i--; renderQn(); } };
   const next = box.querySelector<HTMLButtonElement>('#qn-next');

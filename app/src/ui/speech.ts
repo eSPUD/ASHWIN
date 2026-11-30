@@ -56,6 +56,23 @@ export function say(text: string, interrupt = false) {
 }
 
 /**
+ * Speak as soon as the browser allows it. Browsers block speech on a page the user hasn't
+ * interacted with yet (e.g. straight after loading), so it is then spoken on the first tap or
+ * key press, unless that press was on a button (which speaks for itself) or `still()` is false.
+ */
+export function sayWhenAllowed(text: string, still: () => boolean = () => true) {
+  const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+  if (!ua || ua.hasBeenActive) { say(text, true); return; }
+  const go = (e: Event) => {
+    window.removeEventListener('pointerdown', go, true);
+    window.removeEventListener('keydown', go, true);
+    if (still() && !(e.target as Element | null)?.closest?.('button, select, input, a')) say(text, true);
+  };
+  window.addEventListener('pointerdown', go, true);
+  window.addEventListener('keydown', go, true);
+}
+
+/**
  * Live coaching cue. Safety cues interrupt; other cues are dropped (not queued) if the coach
  * is still talking, so speech never lags behind the movement. Returns whether it was spoken.
  */

@@ -72,6 +72,7 @@ console.log('spoken:\n  ' + (await page.evaluate(() => window.__spoken)).join('\
 if (await page.isVisible('#btn-finish')) {
   await page.click('#btn-finish');
   await answerQuestionnaire('post');
+  console.log('spoken (post):', (await page.evaluate(() => window.__spoken.filter((x) => /finish|highest pain/i.test(x)))).join(' | '));
   await page.click('#qn-done');
   await page.goto(url.replace(/coach\.html.*/, 'report.html'));
   await page.waitForSelector('.rep-q-card');
