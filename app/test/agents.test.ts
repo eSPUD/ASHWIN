@@ -32,7 +32,8 @@ const fakeOllama = (...replies: object[]) => {
 describe('agent registry', () => {
   it('exactly one component decides; every model-driven agent only advises', () => {
     expect(AGENTS.filter((a) => a.authority === 'decides').map((a) => a.kind)).toEqual(['deterministic']);
-    expect(AGENTS.filter((a) => a.kind === 'local language model').every((a) => a.authority === 'advises')).toBe(true);
+    expect(AGENTS.filter((a) => a.kind.startsWith('local')).every((a) => a.authority === 'advises')).toBe(true);
+    expect(AGENTS.filter((a) => a.kind === 'local vision-language model').map((a) => a.id)).toEqual(['narrator']); // the only agent given images
   });
 });
 

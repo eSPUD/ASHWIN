@@ -13,7 +13,7 @@
 
 \usepackage{booktabs}
 \usepackage{tikz}
-\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
 
 \begin{document}
 
@@ -99,25 +99,40 @@ Figure~\ref{fig:workflow} shows the workflow. The same code path processes the l
   facebox/.style={box, fill=green!8},
   arr/.style={-{Stealth[length=2mm]}, semithick},
   lbl/.style={font=\sffamily\tiny, midway, fill=white, inner sep=1pt},
+  agent/.pic={% robot head: an agent
+    \draw[fill=white, line width=0.45pt, rounded corners=0.6pt] (-0.12,-0.09) rectangle (0.12,0.08);
+    \fill (-0.05,0.0) circle (0.022) (0.05,0.0) circle (0.022);
+    \draw[line width=0.45pt] (-0.045,-0.05) -- (0.045,-0.05) (0,0.08) -- (0,0.13);
+    \fill (0,0.14) circle (0.022);},
+  tool/.pic={% gear: a tool
+    \foreach \a in {0,45,...,315} \fill[gray!70!black, rotate=\a] (-0.024,0.07) rectangle (0.024,0.115);
+    \fill[gray!70!black] (0,0) circle (0.085);
+    \fill[white] (0,0) circle (0.032);},
   node distance=4mm and 5mm]
   \node[box] (cam) {Webcam\\ (or dataset clip)};
-  \node[mlbox, right=of cam] (pose) {MediaPipe Pose\\ 2D landmarks +\\ 3D world points};
+  \node[mlbox, right=of cam] (pose) {Perception\\ MediaPipe Pose:\\ 2D + 3D landmarks};
   \node[box, right=of pose] (kin) {Kinematics\\ joint angles, 5-frame\\ median + One-Euro,\\ reps, hold time};
   \node[box, right=of kin] (delta) {Error band $\delta$\\ visibility $\cdot$ view $\cdot$\\ range end + jitter\\ (conformal fit)};
-  \node[detbox, right=of delta] (gate) {Rule engine\\ + three-valued gate\\ pass / fail / uncertain};
+  \node[detbox, right=of delta] (gate) {Safety engine\\ rules + three-valued\\ gate: pass / fail /\\ uncertain};
   \node[detbox, right=of gate] (pol) {Coordinator\\ clear $\cdot$ flag $\cdot$\\ re-measure $\cdot$ escalate};
-  \node[facebox, right=of pol] (voice) {Live voice cues,\\ glow, verdict\\ (spoken at once)};
+  \node[facebox, right=of pol] (voice) {Speech + glow\\ live cues, verdict\\ (spoken at once)};
 
-  \node[box, above=6mm of gate] (card) {Protocol card\\ surgery $\cdot$ approach $\cdot$ week $\cdot$ side};
+  \node[box, above=6mm of gate] (card) {Protocol-card compiler\\ surgery $\cdot$ approach $\cdot$ week $\cdot$ side};
   \node[box, left=of card] (q) {Pre-session\\ questionnaire};
   \node[facebox, left=of q] (tri) {Triage: urgent /\\ see a doctor};
-  \node[mlbox, below=6mm of pol] (vlm) {Narrator agent\\ (local VLM)\\ wording only};
+  \node[mlbox, below=6mm of pol] (vlm) {Narrator\\ (local VLM)\\ wording only};
   \node[detbox, right=of vlm] (val) {Validator\\ same verdict?\\ numbers from evidence?};
-  \node[facebox, below=6mm of gate] (rep) {Session log $\rightarrow$\\ report for the\\ care team};
-  \node[mlbox, below=5mm of rep] (adv) {Progress reviewer $\cdot$ history assistant\\ (read-only lookups; checked)};
-  \node[mlbox, above=4mm of q] (qa) {Questionnaire assistant\\ (explains; checked)};
+  \node[facebox, below=6mm of gate] (rep) {Session log +\\ read-only lookups $\rightarrow$\\ report for care team};
+  \node[mlbox, below=5mm of rep] (adv) {Progress reviewer \quad History assistant (chat)\\ (local LLM; checked)};
+  \node[mlbox, above=4mm of q] (qa) {Questionnaire assistant\\ (local LLM; explains)};
   \node[box, below=6mm of kin, fill=gray!10] (mocap) {REHAB24-6 mocap\\ ground truth};
   \node[box, below=6mm of delta, fill=gray!10] (flip) {ProtocolFlip\\ flip + invariance\\ pairs};
+
+  % badges: agents (robot) and tools (gear), on each box's top-left corner
+  \foreach \n in {pose,gate,pol,vlm,qa} \pic at ($(\n.north west)+(0.06,0.02)$) {agent};
+  \pic at ($(adv.north west)+(0.06,0.02)$) {agent};
+  \pic at ($(adv.north west)+(0.36,0.02)$) {agent};
+  \foreach \n in {kin,delta,card,val,rep,voice} \pic at ($(\n.north west)+(0.06,0.02)$) {tool};
 
   \draw[arr] (cam) -- (pose);
   \draw[arr] (pose) -- (kin);
@@ -137,13 +152,20 @@ Figure~\ref{fig:workflow} shows the workflow. The same code path processes the l
   \draw[arr, densely dashed] (mocap) -- node[lbl, left]{calibrate} (delta);
   \draw[arr, densely dashed] (mocap) -- (flip);
   \draw[arr, densely dashed] (flip) -- node[lbl, above]{evaluate} (gate);
+
+  % legend
+  \coordinate (legA) at ($(cam.north west)+(0.15,1.55)$);
+  \pic at (legA) {agent};
+  \node[anchor=west, font=\sffamily\tiny, inner sep=1pt] (legAt) at ($(legA)+(0.18,0)$) {agent};
+  \pic at ($(legAt.east)+(0.25,0)$) {tool};
+  \node[anchor=west, font=\sffamily\tiny, inner sep=1pt] (leg) at ($(legAt.east)+(0.43,0)$) {tool};
   \begin{scope}[on background layer]
-    \node[draw=gray!60, dashed, rounded corners, fit=(cam)(pose)(kin)(delta)(gate)(pol)(voice)(card)(q)(tri)(vlm)(val)(rep)(adv)(qa), inner sep=3pt,
+    \node[draw=gray!60, dashed, rounded corners, fit=(cam)(pose)(kin)(delta)(gate)(pol)(voice)(card)(q)(tri)(vlm)(val)(rep)(adv)(qa)(leg)(legA), inner sep=4pt,
       label={[font=\sffamily\tiny, gray, anchor=north east, inner sep=2pt]north east:runs entirely on the laptop}] {};
   \end{scope}
 \end{tikzpicture}
-\caption{ASHWIN workflow and agents. Blue boxes are deterministic and own every safety decision; orange boxes are learned models (perception and the four advisory agents); green boxes face the patient or the care team. Dotted arrows: advisory agents read but never decide. Dashed arrows: the offline calibration and evaluation path using REHAB24-6 motion capture.}
-\Description{A left-to-right pipeline: webcam to MediaPipe pose, to kinematics, to the error band, to the rule engine and gate, to the agent policy, to live voice cues. Above the gate, a protocol card feeds the active rules, and a pre-session questionnaire feeds the card or triages to a doctor. Below, the coordinator sends evidence to a narrator agent whose wording passes a validator before it is spoken; the gate writes to a session log, which a progress reviewer and a history assistant read. A questionnaire assistant explains the questionnaire. A dashed path shows motion-capture ground truth calibrating the error band and generating ProtocolFlip pairs that evaluate the gate.}
+\caption{ASHWIN workflow, agents (robot icon) and tools (gear icon). Agents have a role in Table~\ref{tab:agents}; tools are deterministic functions they use. Blue: deterministic decision-making; orange: learned models; green: faces the patient or care team. Dotted arrows: advisory agents read but never decide. Dashed: offline calibration and evaluation on REHAB24-6 motion capture.}
+\Description{Robot-head icons mark agents (perception, safety engine, coordinator, narrator, progress reviewer, history assistant, questionnaire assistant); gear icons mark tools (kinematics, error band, protocol-card compiler, validator, session log and lookups, speech). A left-to-right pipeline: webcam to MediaPipe pose, to kinematics, to the error band, to the rule engine and gate, to the agent policy, to live voice cues. Above the gate, a protocol card feeds the active rules, and a pre-session questionnaire feeds the card or triages to a doctor. Below, the coordinator sends evidence to a narrator agent whose wording passes a validator before it is spoken; the gate writes to a session log, which a progress reviewer and a history assistant read. A questionnaire assistant explains the questionnaire. A dashed path shows motion-capture ground truth calibrating the error band and generating ProtocolFlip pairs that evaluate the gate.}
 \label{fig:workflow}
 \end{figure*}
 
@@ -189,7 +211,7 @@ Caution & Pain 5--6, recent pain medication, unsure of precautions & Continues w
 \end{figure*}
 
 \subsection{Advisory agents}
-ASHWIN is organised as a small multi-agent system with one decider (Table~\ref{tab:agents}). Model-driven agents are used only where judgement is soft, wording, summarising and explaining, and all run on one local model (qwen3.5:4b through Ollama) with JSON-schema output. The \emph{narrator} receives the evidence table (rule, angle, limit, precomputed margin, band) and three pixelated keyframes and writes the after-set feedback; it must echo the engine's verdict. The \emph{progress reviewer} reads a week of facts computed by code from the saved sets and questionnaires and drafts notes for the physiotherapist; precaution events are listed by code, not by the model, and the draft is labelled as such. The \emph{questionnaire assistant} explains a question in plain words on request, and must not suggest an answer; the triage reads only the patient's own choice. The \emph{history assistant} lets patients chat with their own history: the model picks at most two lookups from a fixed read-only menu (days, a day's summary, an exercise trend, pain history, questionnaire answers, the plan), then answers from their results only; the looked-up data is shown under each answer in fixed wording. Guardrails reject numbers absent from the agent's input, clearance, prescription or diagnosis wording, and steering; rejected or failed calls fall back to template text, and questions about what to do next are referred to the care team.
+ASHWIN is a small multi-agent system with one decider (Table~\ref{tab:agents}). Model-driven agents handle only soft judgement (wording, summarising, explaining) on one local model (qwen3.5:4b via Ollama) with JSON-schema output. The \emph{narrator} is the only agent given images: it writes the after-set feedback from the evidence table (rule, angle, limit, precomputed margin, band) and must echo the engine's verdict; three pixelated keyframes are used only for optional visual flags (e.g., loss of balance), shown to the physiotherapist and never changing the verdict. The other three agents make text-only calls to the same model. The \emph{progress reviewer} drafts weekly notes for the physiotherapist from facts computed by code; precaution events are listed by code, not by the model. The \emph{questionnaire assistant} explains a question in plain words on request, and must not suggest an answer; the triage reads only the patient's own choice. The \emph{history assistant} lets patients chat with their own history: the model picks at most two lookups from a fixed read-only menu (days, a day's summary, an exercise trend, pain history, questionnaire answers, the plan), then answers from their results only; the looked-up data is shown under each answer in fixed wording. Guardrails reject numbers absent from the agent's input, clearance, prescription or diagnosis wording, and steering; rejected or failed calls fall back to template text, and questions about what to do next are referred to the care team.
 
 \begin{table}[t]
 \caption{Agents in ASHWIN. Only the safety engine decides; model-driven agents advise, and each output is checked before it is shown.}
@@ -202,7 +224,7 @@ Agent (runs on) & Role & Input $\rightarrow$ output; checks \\
 Perception (MediaPipe) & measures & frames $\rightarrow$ angles $\pm\delta$; abstains on a poor view \\
 Safety engine (rules) & \textbf{decides} & angles, card, answers $\rightarrow$ verdict, triage \\
 Coordinator (rules) & routes & verdict $\rightarrow$ action; speaks safety first \\
-Narrator (LLM) & advises & evidence $\rightarrow$ feedback; same verdict, numbers from evidence \\
+Narrator (VLM) & advises & evidence, keyframes $\rightarrow$ feedback, visual flags; same verdict \\
 Progress reviewer (LLM) & advises & week facts $\rightarrow$ notes; safety events by code \\
 Questionnaire assistant (LLM) & advises & question $\rightarrow$ explanation; never suggests an answer \\
 History assistant (LLM) & advises & question $\rightarrow$ $\le$2 read-only lookups $\rightarrow$ answer; refers decisions \\
@@ -303,16 +325,16 @@ V2: frames + card + angles (VLM) & 40.0 & 8.3 & 87.5 & 70.2 \\
 \subsection{Discussion}
 \textbf{Why the VLM fails here.} Given the card, the VLM gave the same verdict regardless of week, approach, side or threshold, pattern-matching the exercise rather than reading the rules; in early tests it also called 82\textdegree{} against a 90\textdegree{} limit ``5 degrees below''. No language model should own a clinical threshold. The advisory agents show the complementary lesson: checking that every number appears in the input catches invented values but not true values attached to the wrong day or claim. We therefore keep safety facts out of model text and show the underlying data beside every answer and draft.
 
-\textbf{Threats to validity.} REHAB24-6 participants are healthy adults in a laboratory. Cards are synthetic; the agent evaluation uses one seeded history. Items from one repetition are correlated, so magnitudes are less certain than directions.
+\textbf{Threats to validity.} REHAB24-6 participants are healthy adults in a laboratory. Cards are synthetic; the agent evaluation uses one seeded history, and the narrator's visual flags were not evaluated. 
 
-\textbf{Impact.} A webcam, a calibrated error band and explicit rules can enforce a time-varying prescription safely; a small local model cannot decide, but can usefully explain and summarise when it has no authority and its sources are shown. ProtocolFlip cheaply checks that an AI coach stays within its programme.
+\textbf{Impact.} A webcam, a calibrated band and explicit rules can enforce a time-varying prescription safely; a small local model cannot decide, but can explain and summarise when its sources are shown.
 
 %% ---------------------------------------------------------------------------------------------
 \section{Conclusion}
 
-ASHWIN is a fully on-device, multi-agent home physiotherapy coach that measures movement with one webcam, checks it against the patient's week- and approach-specific protocol, and declines to judge when its measurement cannot support a verdict, telling the patient how to make it judgeable or handing over to the clinician. A pre-session questionnaire triages worsening recovery to a doctor, and four advisory agents on a local model word feedback, explain questions, draft weekly notes and answer questions about the patient's history, without the authority to change any decision. On REHAB24-6, the gated system made no unsafe clearance and no confident error, while a local VLM given the same protocol ignored it.
+ASHWIN is a fully on-device, multi-agent home physiotherapy coach that checks webcam-measured movement against the patient's week- and approach-specific protocol and declines to judge when its measurement cannot support a verdict. A pre-session questionnaire triages worsening recovery to a doctor, and four advisory agents on a local model word feedback, explain questions, draft weekly notes and answer questions about the patient's history, without the authority to change any decision. On REHAB24-6, the gated system made no unsafe clearance and no confident error, while a local VLM given the same protocol ignored it.
 
-Future work follows from the limitations. A study with post-operative patients and physiotherapist-authored cards is needed before any clinical claim. Coverage near limits is low, and a live study should measure how often the re-measure loop makes a set judgeable. Calibration samples are small (26 squats per view; the hip-flexion band covered 56\% of test residuals). Triage rules and phase plans should be configurable by the care team. For the agents, claim-level verification of each sentence against the lookups, and a comparison with larger local models, are the next steps.
+Future work follows from the limitations. A study with post-operative patients and physiotherapist-authored cards is needed before any clinical claim. Coverage near limits is low, and a live study should measure how often the re-measure loop makes a set judgeable. Calibration samples are small (26 squats per view; the hip-flexion band covered 56\% of test residuals). Triage rules and phase plans should be configurable by the care team. For the agents, claim-level verification against the lookups, an evaluation of the narrator's visual flags on labelled clips, and larger local models are next.
 
 \begin{acks}
 REHAB24-6 is used under CC BY-NC 4.0. Protocol cards are synthetic, not medical advice.

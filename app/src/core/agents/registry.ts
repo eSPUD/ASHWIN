@@ -7,7 +7,7 @@ export type Authority = 'decides' | 'measures' | 'advises' | 'routes';
 export interface AgentSpec {
   id: string;
   name: string;
-  kind: 'deterministic' | 'vision model' | 'local language model';
+  kind: 'deterministic' | 'vision model' | 'local language model' | 'local vision-language model';
   authority: Authority;
   job: string;
   reads: string;
@@ -34,10 +34,10 @@ export const AGENTS: AgentSpec[] = [
     guardrails: 'Speaks the safety message before any agent replies; an agent that fails or times out is replaced by a standard sentence.',
   },
   {
-    id: 'narrator', name: 'Narrator', kind: 'local language model', authority: 'advises',
-    job: 'Writes the after-set feedback in plain words and flags visible problems (e.g. loss of balance).',
+    id: 'narrator', name: 'Narrator', kind: 'local vision-language model', authority: 'advises',
+    job: 'Writes the after-set feedback in plain words from the evidence table. It also looks at three keyframes for optional visual flags (e.g. loss of balance), shown only to the physiotherapist; their accuracy has not been evaluated.',
     reads: 'The verdict, the evidence table and three pixelated keyframes.',
-    guardrails: 'Must echo the verdict; every number must be in the evidence; never says "safe" when the verdict is not.',
+    guardrails: 'Must echo the verdict; every number must be in the evidence; never says "safe" when the verdict is not; visual flags never change the verdict.',
   },
   {
     id: 'reviewer', name: 'Progress reviewer', kind: 'local language model', authority: 'advises',
