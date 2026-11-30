@@ -6,3 +6,6 @@ app/public/wasm/
 .DS_Store
 *.log
 eval_out/
+
+# Report drafts: kept locally only
+docs/report/
