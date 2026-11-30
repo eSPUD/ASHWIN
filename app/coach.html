@@ -15,6 +15,7 @@
       <nav class="side-nav">
         <a href="/"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
         <a href="/coach.html" class="active"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 7v6l-3 7M12 13l3 7M7 10h10"/></svg>Start Session</a>
+        <a href="/settings.html"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>My Therapy</a>
         <a href="/how.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>How it works</a>
       </nav>
       <ul class="side-stats">
@@ -28,7 +29,7 @@
 
     <div class="page">
       <header class="topbar">
-        <a class="wordmark" href="/"><h1>ASHWIN</h1><p class="expansion"><b>A</b>daptive <b>S</b>ystem for <b>H</b>ealing, <b>W</b>ellness, and <b>I</b>ntegrated <b>N</b>euro-rehabilitation</p><span class="privacy-tag"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Fully private, on-device AI assistance for healing, wellness and neuro-rehabilitation</span></a>
+        <a class="wordmark" href="/"><p class="expansion"><b>A</b>daptive <b>S</b>ystem for <b>H</b>ealing, <b>W</b>ellness, and <b>I</b>ntegrated <b>N</b>euro-rehabilitation</p><span class="privacy-tag"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Fully private, on-device AI assistance for healing, wellness and neuro-rehabilitation</span></a>
       </header>
 
       <main class="session">
@@ -79,7 +80,8 @@
             <p class="muted" id="plan-detail"></p>
             <details class="change-plan">
               <summary>Change plan</summary>
-              <label>Plan from your physiotherapist (examples) <select id="card"></select></label>
+              <p class="muted">Set your own therapy, side and week in <a href="/settings.html">My Therapy</a>, or try an example plan:</p>
+              <label>Plan <select id="card"></select></label>
             </details>
           </section>
 

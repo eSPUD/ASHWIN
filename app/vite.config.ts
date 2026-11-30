@@ -13,6 +13,7 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         coach: resolve(__dirname, 'coach.html'),
         how: resolve(__dirname, 'how.html'),
+        settings: resolve(__dirname, 'settings.html'),
       },
     },
   },

@@ -338,3 +338,53 @@ details[open] summary { margin-bottom: 10px; }
 .side-stats { margin-top: auto !important; list-style: none; padding: 12px 12px 0; margin: 12px 0 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; font-size: 11.5px; color: var(--soft); line-height: 1.35; }
 .side-stats b { display: block; font-size: 20px; font-weight: 300; color: var(--fg); font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .side-stats { display: none; } }
+
+/* Header shows the full name only (acronym lives in the sidebar), 4px larger than before */
+.topbar .expansion { font-size: 15px; margin: 0; color: var(--soft); letter-spacing: 0.01em; }
+.topbar .expansion b { color: var(--fg); font-weight: 700; }
+
+/* ---------- My Therapy settings ---------- */
+.therapy-main { max-width: 1180px; width: 100%; margin: 0 auto; padding: 16px 28px 8px; }
+.t-band { padding: 16px 0; border-top: 1px solid var(--line); }
+.t-band:first-child { border-top: 0; padding-top: 4px; }
+.t-band h2 { margin: 0 0 10px; }
+.therapy-options { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.therapy { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; border-radius: 10px; padding: 12px 14px; height: 100%; }
+.therapy .t-title { font-weight: 600; font-size: 14.5px; }
+.therapy .t-sum { font-size: 12.5px; color: var(--soft); line-height: 1.45; }
+.therapy .t-meta { font-size: 11.5px; color: var(--muted); margin-top: auto; }
+.therapy.chosen { border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.t-row { display: grid; grid-template-columns: auto auto 1fr; gap: 40px; align-items: end; }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.segmented button { border: 0; padding: 8px 22px; border-radius: 999px; }
+.segmented button.chosen { background: var(--fg); color: var(--bg); }
+.week-ctl { display: flex; align-items: center; gap: 10px; }
+.week-ctl button { width: 38px; height: 38px; padding: 0; font-size: 18px; }
+.week-ctl output { font-size: 28px; font-weight: 300; min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+.save-box { justify-self: end; text-align: right; }
+.save-box p { margin: 8px 0 0; }
+.ex-head { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; }
+.ex-head p { margin: 0; }
+.precaution-summary { font-size: 13.5px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bad) 6%, transparent); border-left: 3px solid var(--bad); margin: 4px 0 12px; line-height: 1.5; }
+.exercise-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 12px; }
+.ex-card { display: grid; grid-template-columns: 170px 1fr; gap: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.ex-ill { background: color-mix(in srgb, var(--fg) 3%, transparent); border-radius: 8px; padding: 4px; }
+.illustration { width: 100%; height: auto; display: block; }
+.ill-ground { stroke: var(--line); stroke-width: 2; }
+.ill-prop { fill: none; stroke: var(--muted); stroke-width: 3; stroke-linecap: round; }
+.ill-start path { fill: none; stroke: #c4c0bb; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.ill-start circle { fill: #c4c0bb; }
+.ill-target path { fill: none; stroke: #16a34a; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.ill-target circle { fill: #16a34a; }
+.ill-label { font-size: 11px; fill: var(--soft); text-anchor: middle; }
+.ex-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.ex-top h3 { margin: 0; font-size: 16px; }
+.dose { font-size: 13px; font-weight: 600; white-space: nowrap; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 7%, transparent); }
+.ex-purpose { margin: 4px 0 6px; font-size: 13px; color: var(--soft); }
+.ex-steps { margin: 0 0 8px; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.ex-facts { display: grid; grid-template-columns: 112px 1fr; gap: 3px 10px; margin: 0; font-size: 12.5px; line-height: 1.45; }
+.ex-facts dt { color: var(--muted); }
+.ex-facts dd { margin: 0; }
+.ex-facts dd.warn { color: var(--bad); }
+@media (max-width: 1100px) { .therapy-options { grid-template-columns: 1fr 1fr; } .t-row { grid-template-columns: 1fr; } .save-box { justify-self: start; text-align: left; } .exercise-cards { grid-template-columns: 1fr; } }
+main.therapy-main { display: block; }

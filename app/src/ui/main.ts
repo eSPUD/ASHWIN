@@ -14,6 +14,7 @@ import { Narration, listVisionModels, narrate, templateNarration, unload, warmUp
 import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
 import { Cue, CueEngine } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
+import { cardFromPlan, loadPlan, therapyOf } from '../core/plan';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
@@ -27,8 +28,12 @@ const video = $<HTMLVideoElement>('video');
 const canvas = $<HTMLCanvasElement>('overlay');
 const ctx = canvas.getContext('2d')!;
 
-/** Sets per exercise in a session (a typical home-programme dose; configurable later per card). */
-const SETS_PER_EXERCISE = 3;
+// The patient's own plan (My Therapy) comes first; the example cards follow.
+const MY_PLAN = loadPlan();
+const MY_CARD = MY_PLAN ? cardFromPlan(MY_PLAN, TEMPLATES) : null;
+const ALL_CARDS: Card[] = MY_CARD ? [MY_CARD, ...CARDS] : CARDS;
+/** Sets per exercise in a session (from the chosen therapy; 3 for the example plans). */
+const SETS_PER_EXERCISE = MY_PLAN ? therapyOf(MY_PLAN).setsPerExercise : 3;
 /** Seconds without a new rep before a set ends by itself. */
 const IDLE_END_S = 12;
 /** Longest wait for the patient to get into position before starting anyway. */
@@ -37,8 +42,8 @@ const POSITION_TIMEOUT_S = 20;
 type Phase = 'idle' | 'positioning' | 'countdown' | 'recording' | 'review';
 
 const state = {
-  card: CARDS[0] as Card,
-  exercise: CARDS[0].exercises[0] as ExerciseId,
+  card: ALL_CARDS[0] as Card,
+  exercise: ALL_CARDS[0].exercises[0] as ExerciseId,
   phase: 'idle' as Phase,
   recorder: null as SetRecorder | null,
   remeasures: 0,
@@ -117,7 +122,7 @@ function saveSets() { localStorage.setItem(setsKey(), JSON.stringify(state.sets)
 
 function populateCards() {
   const sel = $<HTMLSelectElement>('card');
-  sel.innerHTML = CARDS.map((c) => { const t = planTitle(c); return `<option value="${c.card_id}">${esc(t.title)}${t.detail ? ` (${esc(t.detail.toLowerCase())})` : ''}</option>`; }).join('');
+  sel.innerHTML = ALL_CARDS.map((c) => { const t = planTitle(c); return `<option value="${c.card_id}">${c === MY_CARD ? 'My therapy: ' : 'Example: '}${esc(t.title)}${t.detail ? ` (${esc(t.detail.toLowerCase())})` : ''}</option>`; }).join('');
   sel.value = state.card.card_id;
   if (!state.card.exercises.includes(state.exercise)) state.exercise = state.card.exercises[0];
   renderPlan();
@@ -130,7 +135,7 @@ function renderPlan() {
   state.targets = targetAngles(p, state.deltaModel);
   const t = planTitle(state.card);
   $('plan-title').textContent = t.title;
-  $('plan-detail').textContent = [t.detail, 'Plan set by your physiotherapist (example)'].filter(Boolean).join(' · ');
+  $('plan-detail').textContent = [t.detail, state.card === MY_CARD ? 'Your plan from My Therapy' : 'Example plan'].filter(Boolean).join(' · ');
 
   // Today's exercises.
   $('exercise-list').innerHTML = state.card.exercises.map((e) => {
@@ -169,7 +174,7 @@ function selectExercise(e: ExerciseId) {
 
 function bindControls() {
   $<HTMLSelectElement>('card').onchange = (e) => {
-    state.card = CARDS.find((c) => c.card_id === (e.target as HTMLSelectElement).value)!;
+    state.card = ALL_CARDS.find((c) => c.card_id === (e.target as HTMLSelectElement).value)!;
     loadSets();
     state.exercise = state.card.exercises[0];
     state.remeasures = 0;
@@ -557,7 +562,7 @@ function limitText(p: CompiledProtocol, r: EvidenceRow): string {
 /** The same measured reps, re-judged under every other plan (ProtocolFlip, for the physio). */
 function renderFlip() {
   const el = $('flip');
-  const cards = CARDS.filter((c) => c.exercises.includes(state.exercise));
+  const cards = ALL_CARDS.filter((c) => c.exercises.includes(state.exercise));
   if (!state.lastReps.length || cards.length < 2) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   const rows = cards.map((c) => {
