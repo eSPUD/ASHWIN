@@ -16,7 +16,7 @@ export class Pose {
     const opts = (delegate: 'GPU' | 'CPU') => ({
       baseOptions: { modelAssetPath: `${import.meta.env.BASE_URL}models/pose_landmarker_${variant}.task`, delegate },
       runningMode: 'VIDEO' as const,
-      numPoses: 1,
+      numPoses: 3, // detect up to 3 people; the app follows only the nearest (see core/select.ts)
       minPoseDetectionConfidence: 0.5,
       minPosePresenceConfidence: 0.5,
       minTrackingConfidence: 0.5,

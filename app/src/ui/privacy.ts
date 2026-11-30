@@ -28,9 +28,13 @@ const small = typeof document !== 'undefined' ? document.createElement('canvas')
  * Pixelate `box` (source pixels) of `source` onto `ctx`, which draws the source scaled by `scale`.
  * `blocks` = mosaic cells across the box (14: fine mosaic, still unrecognisable at webcam resolution).
  */
+/** Smallest mosaic cell in source-video pixels: small (distant) faces get fewer, larger cells. */
+export const MIN_CELL_PX = 9;
+
 export function pixelate(ctx: CanvasRenderingContext2D, source: CanvasImageSource, box: Box, scale = 1, blocks = 14) {
   if (!small) return;
-  const n = blocks, m = Math.max(1, Math.round((blocks * box.h) / box.w));
+  const n = Math.max(4, Math.min(blocks, Math.floor(box.w / MIN_CELL_PX)));
+  const m = Math.max(1, Math.round((n * box.h) / box.w));
   small.width = n; small.height = m;
   const s = small.getContext('2d')!;
   s.imageSmoothingEnabled = true;
@@ -55,4 +59,20 @@ export class FaceTracker {
     const b = this.box;
     return { x: b.x - (b.w * (g - 1)) / 2, y: b.y - (b.h * (g - 1)) / 2, w: b.w * g, h: b.h * g };
   }
+}
+
+/** Face boxes of everyone else in view, each held briefly so a missed detection never reveals a face. */
+export class MultiFaceTracker {
+  private items: { box: Box; t: number }[] = [];
+  constructor(private holdMs = 1000) {}
+  update(boxes: Box[], now: number) {
+    for (const b of boxes) {
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      const m = this.items.find((it) => Math.hypot(it.box.x + it.box.w / 2 - cx, it.box.y + it.box.h / 2 - cy) < Math.max(b.w, it.box.w));
+      if (m) { m.box = b; m.t = now; } else this.items.push({ box: b, t: now });
+    }
+    this.items = this.items.filter((it) => now - it.t <= this.holdMs);
+  }
+  /** Boxes to pixelate, excluding any that overlap `exclude` (the patient's own, handled separately). */
+  current(): Box[] { return this.items.map((it) => it.box); }
 }

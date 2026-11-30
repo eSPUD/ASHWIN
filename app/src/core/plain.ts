@@ -110,7 +110,7 @@ export function nextStepLabel(action: Action, setsDone: number, setsGoal: number
 export type PainLevel = 'none' | 'moderate' | 'severe';
 export const PAIN_ADVICE: Record<PainLevel, string> = {
   none: 'Good. Carry on when you are ready.',
-  moderate: "Take a longer rest before the next set, and don't push into more pain.",
+  moderate: "Take a longer rest before the next set and don't push into more pain. If pain or swelling is still up 24 hours later, drop back to last week's amount.",
   severe: "Please stop exercising for today. If the pain doesn't settle with rest, contact your care team.",
 };
 

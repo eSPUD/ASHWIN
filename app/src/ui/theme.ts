@@ -9,7 +9,7 @@ const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 
 
 function paint(btn: HTMLButtonElement) {
   const dark = currentTheme() === 'dark';
-  btn.innerHTML = `${dark ? SUN : MOON}<span>${dark ? 'Light mode' : 'Dark mode'}</span>`;
+  btn.innerHTML = dark ? SUN : MOON; // icon only; the label lives in aria-label / title
   btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
   btn.title = btn.getAttribute('aria-label')!;
 }

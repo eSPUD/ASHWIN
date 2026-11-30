@@ -14,13 +14,15 @@ import { Narration, listVisionModels, narrate, templateNarration, unload, warmUp
 import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
 import { Cue, CueEngine } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
-import { cardFromPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
+import { cardFromPlan, currentPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
+import { PhaseEntry, RED_FLAGS, entryFor, exerciseForPhase, phaseFor, phaseLabel, rpeFor } from '../core/progression';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
 import { say, sayCue, setSpeech } from './speech';
 import { Dashboard, RepStatus } from './dashboard';
-import { FaceTracker, faceBox, pixelate } from './privacy';
+import { Box, FaceTracker, MultiFaceTracker, faceBox, pixelate } from './privacy';
+import { pickNearest } from '../core/select';
 import { buildGhost, drawGhost } from './ghost';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,12 +31,26 @@ const canvas = $<HTMLCanvasElement>('overlay');
 const ctx = canvas.getContext('2d')!;
 
 // The patient's own plan (My Therapy) comes first; the example cards follow.
-const MY_PLAN = loadPlan();
+const MY_PLAN = currentPlan(); // this session's plan, else the saved plan
+const SAVED_PLAN = loadPlan();
+const CARD_SESSION_KEY = 'ashwin:card:session';
 const MY_CARD = MY_PLAN ? cardFromPlan(MY_PLAN, TEMPLATES) : null;
 const ALL_CARDS: Card[] = MY_CARD ? [MY_CARD, ...CARDS] : CARDS;
-/** Sets per exercise this week (from the plan's dose progression; 3 for the example plans). */
-const DOSE = MY_PLAN ? doseFor(therapyOf(MY_PLAN), MY_PLAN.week) : null;
-const setsGoal = () => (state.card === MY_CARD && DOSE ? DOSE.sets : 3);
+const THERAPY = MY_PLAN ? therapyOf(MY_PLAN) : null;
+/** This week's progression-table entry for an exercise (own plan only). */
+const entryNow = (e: ExerciseId): PhaseEntry | undefined => (state.card === MY_CARD && THERAPY && MY_PLAN ? entryFor(THERAPY.id, e, MY_PLAN.week) : undefined);
+/** Every exercise in the therapy, including ones not done this week (shown greyed). */
+const allExercises = (c: Card): ExerciseId[] => (c === MY_CARD && THERAPY ? THERAPY.exercises : c.exercises);
+/** The plan this session started with: the card chosen earlier in this session, else the patient's plan. */
+function initialCard(): Card {
+  const id = sessionStorage.getItem(CARD_SESSION_KEY);
+  return ALL_CARDS.find((c) => c.card_id === id) ?? ALL_CARDS[0];
+}
+/** No camera-coached exercise this week (e.g. shoulder repair, weeks 1–4). */
+const restWeek = () => state.card.exercises.length === 0;
+/** This week's dose for an exercise (Master Exercise Dosage; 3 sets for the example plans). */
+const doseNow = (e: ExerciseId = state.exercise) => (state.card === MY_CARD && THERAPY && MY_PLAN ? doseFor(THERAPY.id, e, MY_PLAN.week) : null);
+const setsGoal = (e: ExerciseId = state.exercise) => doseNow(e)?.sets ?? 3;
 /** Seconds without a new rep before a set ends by itself. */
 const IDLE_END_S = 12;
 /** Longest wait for the patient to get into position before starting anyway. */
@@ -43,8 +59,8 @@ const POSITION_TIMEOUT_S = 20;
 type Phase = 'idle' | 'positioning' | 'countdown' | 'recording' | 'review';
 
 const state = {
-  card: ALL_CARDS[0] as Card,
-  exercise: ALL_CARDS[0].exercises[0] as ExerciseId,
+  card: initialCard(),
+  exercise: (initialCard().exercises[0] ?? allExercises(initialCard())[0]) as ExerciseId,
   phase: 'idle' as Phase,
   recorder: null as SetRecorder | null,
   remeasures: 0,
@@ -61,12 +77,17 @@ const state = {
   lastRepAt: 0,
   setStartedAt: 0,
   lastDecision: null as Decision | null,
+  /** Hip centre of the person being coached (normalised), for sticky tracking. */
+  tracked: null as { x: number; y: number } | null,
+  othersInView: 0,
+  otherFaces: [] as Box[],
 };
 
 const pose = new Pose();
 const dash = new Dashboard();
 let cues: CueEngine | null = null;
 const faces = new FaceTracker();
+const otherFaces = new MultiFaceTracker();
 const privacyOn = () => $<HTMLInputElement>('pixelate').checked;
 const liveCuesOn = () => $<HTMLInputElement>('live-cues').checked;
 const recording = () => state.phase === 'recording';
@@ -74,6 +95,7 @@ const recording = () => state.phase === 'recording';
 // ---------------------------------------------------------------- setup
 async function init() {
   loadSets();
+  renderRedFlags();
   populateCards();
   bindControls();
   { const ex = EXERCISES[state.exercise]; dash.reset({ measure: ex.primary, stat: 'max' }, performance.now()); dash.stop(performance.now()); }
@@ -125,7 +147,7 @@ function populateCards() {
   const sel = $<HTMLSelectElement>('card');
   sel.innerHTML = ALL_CARDS.map((c) => { const t = planTitle(c); return `<option value="${c.card_id}">${c === MY_CARD ? 'My therapy: ' : 'Example: '}${esc(t.title)}${t.detail ? ` (${esc(t.detail.toLowerCase())})` : ''}</option>`; }).join('');
   sel.value = state.card.card_id;
-  if (!state.card.exercises.includes(state.exercise)) state.exercise = state.card.exercises[0];
+  if (!state.card.exercises.includes(state.exercise)) state.exercise = state.card.exercises[0] ?? allExercises(state.card)[0];
   renderPlan();
 }
 
@@ -136,22 +158,40 @@ function renderPlan() {
   state.targets = targetAngles(p, state.deltaModel);
   const t = planTitle(state.card);
   $('plan-title').textContent = t.title;
-  $('plan-detail').textContent = [t.detail, state.card === MY_CARD ? 'Your plan from My Therapy' : 'Example plan'].filter(Boolean).join(' · ');
+  const mine = state.card === MY_CARD
+    ? (SAVED_PLAN && MY_PLAN && SAVED_PLAN.therapy === MY_PLAN.therapy && SAVED_PLAN.side === MY_PLAN.side && SAVED_PLAN.week === MY_PLAN.week ? 'Your saved plan' : 'Your plan for this session (from My Therapy)')
+    : 'Example plan';
+  $('plan-detail').textContent = [t.detail, mine].filter(Boolean).join(' · ');
 
   // Today's exercises.
-  $('exercise-list').innerHTML = state.card.exercises.map((e) => {
+  $('exercise-list').innerHTML = allExercises(state.card).map((e) => {
+    if (!state.card.exercises.includes(e)) {
+      // Not coached this week per the progression table: shown greyed with what to do instead.
+      const en = entryNow(e);
+      const why = en?.mode === 'passive' ? 'With your therapist' : 'Not this week';
+      return `<li><button class="off" disabled title="${esc(en?.text ?? '')}"><span class="ex-name">${esc(EXERCISES[e].label)}</span><span>${why}</span></button></li>`;
+    }
     const done = state.sets[e] ?? 0;
-    const status = done >= setsGoal() ? '<span class="done">✓ Done</span>' : `<span>${done} of ${setsGoal()} sets</span>`;
+    const status = done >= setsGoal(e) ? '<span class="done">✓ Done</span>' : `<span>${done} of ${setsGoal(e)} sets</span>`;
     return `<li><button data-ex="${e}" class="${e === state.exercise ? 'active' : ''}"><span class="ex-name">${esc(EXERCISES[e].label)}</span>${status}</button></li>`;
   }).join('');
-  $('exercise-list').querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => selectExercise(b.dataset.ex as ExerciseId)));
+  $('exercise-list').querySelectorAll<HTMLButtonElement>('button[data-ex]').forEach((b) => (b.onclick = () => selectExercise(b.dataset.ex as ExerciseId)));
 
   // Exercise header.
+  if (restWeek()) {
+    const ph = MY_PLAN ? phaseFor(MY_PLAN.week) : null;
+    $('exercise-step').textContent = ph ? `${ph.name} · ${phaseLabel(ph)}` : '';
+    $('exercise-title').textContent = 'No camera-guided exercises this week';
+    $('setup-hint').textContent = allExercises(state.card).map((e) => `${EXERCISES[e].label}: ${entryNow(e)?.text ?? ''}`).join(' ');
+  } else {
   const idx = state.card.exercises.indexOf(state.exercise);
   $('exercise-step').textContent = `Exercise ${idx + 1} of ${state.card.exercises.length} · set ${Math.min((state.sets[state.exercise] ?? 0) + 1, setsGoal())} of ${setsGoal()}`;
   $('exercise-title').textContent = EXERCISES[state.exercise].label;
   const tp = state.targets.find((x) => x.measure === EXERCISES[state.exercise].primary);
-  $('setup-hint').textContent = `${setupText(EXERCISES[state.exercise].setup, state.card.surgery)}${tp ? ` Aim for the green outline: ${tp.stat === 'min' ? 'straighten to within' : 'about'} ${tp.value}° ${WORD[tp.measure]}.` : ''}`;
+  const en = entryNow(state.exercise);
+  const exd = EXERCISES[state.exercise];
+  $('setup-hint').innerHTML = `${en ? `<b>This week:</b> ${esc(en.text)} ` : ''}${exd.cue ? `<b>Cue:</b> ${esc(exd.cue)} ` : ''}${esc(setupText(EXERCISES[state.exercise].setup, state.card.surgery))}${tp ? ` Aim for the green outline: ${tp.stat === 'min' ? 'straighten to' : 'about'} ${tp.value}° ${WORD[tp.measure]}.` : ''}`;
+  }
 
   // Precautions and goals in plain words (safety first).
   const order = { safety: 0, progress: 1, form: 2, ask: 3 } as const;
@@ -159,8 +199,13 @@ function renderPlan() {
   const icon = (s: string) => (s === 'safety' ? '<i class="ic warn">!</i>' : s === 'ask' ? '<i class="ic ask">?</i>' : '<i class="ic goal">◎</i>');
   const count = p.rules.find((r) => r.type === 'count_target');
   $('precautions').innerHTML = rules.map((r) => `<li class="sev-${r.severity}">${icon(r.severity)}<span>${esc(r.text)}</span></li>`).join('')
-    + (count ? `<li class="sev-progress"><i class="ic goal">◎</i><span>${count.min_reps} repetitions per set, ${setsGoal()} sets${state.card === MY_CARD && DOSE ? `, ${DOSE.perDay === 1 ? 'once' : DOSE.perDay === 2 ? 'twice' : `${DOSE.perDay} times`} a day` : ''}.</span></li>` : '');
+    + (count ? `<li class="sev-progress"><i class="ic goal">◎</i><span>${count.min_reps} repetitions per set, ${setsGoal()} sets${doseNow()?.note ? ` (${esc(doseNow()!.note!)})` : ''}.</span></li>` : '')
+    + (state.card === MY_CARD && MY_PLAN ? `<li class="sev-progress"><i class="ic goal">◎</i><span>Effort: RPE ${rpeFor(MY_PLAN.week).range}. ${esc(rpeFor(MY_PLAN.week).focus)}</span></li>` : '');
   updateStartButton();
+}
+
+function renderRedFlags() {
+  $('redflag-list').innerHTML = RED_FLAGS.map((f) => `<li><b>${esc(f.group)}:</b> ${esc(f.text)}</li>`).join('');
 }
 
 function selectExercise(e: ExerciseId) {
@@ -176,8 +221,9 @@ function selectExercise(e: ExerciseId) {
 function bindControls() {
   $<HTMLSelectElement>('card').onchange = (e) => {
     state.card = ALL_CARDS.find((c) => c.card_id === (e.target as HTMLSelectElement).value)!;
+    sessionStorage.setItem(CARD_SESSION_KEY, state.card.card_id); // keep this choice for the session
     loadSets();
-    state.exercise = state.card.exercises[0];
+    state.exercise = state.card.exercises[0] ?? allExercises(state.card)[0];
     state.remeasures = 0;
     renderPlan();
     if (state.lastReps.length) renderFlip();
@@ -220,7 +266,7 @@ function onMainButton() {
     const done = state.sets[state.exercise] ?? 0;
     if (state.lastDecision.action !== 'remeasure' && done >= setsGoal()) {
       const i = state.card.exercises.indexOf(state.exercise);
-      const next = state.card.exercises.slice(i + 1).find((e) => (state.sets[e] ?? 0) < setsGoal());
+      const next = state.card.exercises.slice(i + 1).find((e) => (state.sets[e] ?? 0) < setsGoal(e));
       if (next) { selectExercise(next); return; }
       say('That is everything for today. Well done.', true);
       return;
@@ -233,12 +279,13 @@ function updateStartButton() {
   const b = $<HTMLButtonElement>('btn-start');
   b.classList.toggle('stop', state.phase === 'recording');
   b.disabled = false;
+  if (restWeek()) { b.textContent = 'Nothing to coach this week'; b.disabled = true; return; }
   if (state.phase === 'recording') b.textContent = 'Stop set';
   else if (state.phase === 'positioning' || state.phase === 'countdown') b.textContent = 'Cancel';
   else if (state.phase === 'review' && state.lastDecision) {
     const done = state.sets[state.exercise] ?? 0;
     const i = state.card.exercises.indexOf(state.exercise);
-    const hasNext = state.card.exercises.slice(i + 1).some((e) => (state.sets[e] ?? 0) < setsGoal());
+    const hasNext = state.card.exercises.slice(i + 1).some((e) => (state.sets[e] ?? 0) < setsGoal(e));
     b.textContent = nextStepLabel(state.lastDecision.action, done, setsGoal(), hasNext);
     b.disabled = state.lastDecision.action === 'flag';
   } else {
@@ -255,7 +302,9 @@ function showStageMsg(html: string) {
 }
 
 async function startSet() {
-  const ex = EXERCISES[state.exercise];
+  if (restWeek()) return;
+  // This phase's movement arc (e.g. short-arc or 90°–45° knee extension) drives rep counting.
+  const ex = exerciseForPhase(EXERCISES[state.exercise], entryNow(state.exercise));
   // 1. Wait, hands-free, until the patient is in position.
   state.phase = 'positioning'; updateStartButton(); resetResult();
   state.readySince = 0;
@@ -382,19 +431,33 @@ function repPoint(p: CompiledProtocol, rep: RepSummary, n: number) {
 }
 
 // ---------------------------------------------------------------- frame loop
-let frames = 0, fpsT0 = performance.now();
+let frames = 0, fpsT0 = performance.now(), lastTick = 0;
+/** Pose tracking runs at a steady 30 FPS (a webcam's frame rate); faster refreshes only repeat frames. */
+const TRACK_FPS = 30;
 function loop() {
   requestAnimationFrame(loop);
+  const tickNow = performance.now();
+  if (tickNow - lastTick < 1000 / TRACK_FPS - 1) return;
+  lastTick = tickNow;
   if (video.readyState < 2 || !video.videoWidth) return;
   const W = video.videoWidth, H = video.videoHeight;
   if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
   const res = pose.detect(video);
   frames++;
   const now = performance.now();
-  if (now - fpsT0 > 1000) { chip('chip-fps', `${Math.round((frames * 1000) / (now - fpsT0))} fps`, frames >= 15 ? 'ok' : 'warn'); frames = 0; fpsT0 = now; }
+  if (now - fpsT0 > 1000) { chip('chip-fps', `${Math.round((frames * 1000) / (now - fpsT0))} / ${TRACK_FPS} fps`, frames >= 25 ? 'ok' : 'warn'); frames = 0; fpsT0 = now; }
   ctx.clearRect(0, 0, W, H);
-  const lms = res?.landmarks?.[0];
-  const world = res?.worldLandmarks?.[0];
+  // Several people in view: coach only the nearest (largest, and sticky between frames).
+  const people = res?.landmarks ?? [];
+  const pickd = pickNearest(people, state.tracked);
+  state.tracked = pickd.center;
+  state.othersInView = pickd.others;
+  const lms = pickd.index >= 0 ? people[pickd.index] : undefined;
+  const world = pickd.index >= 0 ? res?.worldLandmarks?.[pickd.index] : undefined;
+  // Privacy: pixelate every detected face, not just the patient's.
+  otherFaces.update(people.filter((_, i) => i !== pickd.index).map((p) => faceBox(p, W, H)).filter((b): b is Box => !!b), now);
+  state.otherFaces = otherFaces.current();
+  if (privacyOn()) for (const ob of state.otherFaces) pixelate(ctx, video, ob);
   // Identity protection: mosaic the head before anything else is drawn.
   if (lms) faces.update(faceBox(lms, W, H), now);
   const fb = privacyOn() ? faces.current(now) : null;
@@ -457,6 +520,7 @@ function loop() {
 }
 
 function setPosition(text: string, tone: 'ok' | 'warn' | 'bad') {
+  if (state.othersInView > 0) text += ` · ignoring ${state.othersInView} other ${state.othersInView === 1 ? 'person' : 'people'}`;
   const el = $('position');
   if (el.textContent !== text) el.textContent = text;
   el.className = `position ${tone}`;
@@ -486,6 +550,7 @@ function snapshot(withOverlay: boolean): string {
   // Keyframes for the VLM are pixelated too, so no identifiable face is ever stored or sent.
   const fb = privacyOn() ? faces.current(performance.now()) : null;
   if (fb) pixelate(x, video, fb, w / video.videoWidth);
+  if (privacyOn()) for (const ob of state.otherFaces) pixelate(x, video, ob, w / video.videoWidth);
   if (withOverlay && state.lastLandmarks) drawSkeleton(x, state.lastLandmarks.lms, w, h, state.card.operated_side);
   return c.toDataURL('image/jpeg', 0.8);
 }

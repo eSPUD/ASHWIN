@@ -25,9 +25,14 @@ export function targetAngles(p: CompiledProtocol, model: DeltaModel = SEED_MODEL
     const rules = p.rules.filter((r) => r.measure === g.measure);
     if (g.stat === 'min') {
       const t = rules.find((r) => r.type === 'rom_target' && r.stat === 'min')?.target_deg;
-      return t !== undefined
-        ? { measure: g.measure, stat: 'min', value: t, reason: `straighten to within ${t}°` }
-        : { measure: g.measure, stat: 'min', value: g.value, reason: 'default goal' };
+      const floor = rules.filter((r) => r.type === 'precaution_floor' && r.limit_deg !== undefined).map((r) => r.limit_deg!);
+      let value = t ?? g.value, reason = t !== undefined ? `straighten to within ${t}°` : 'default goal';
+      if (floor.length) {
+        // Stay inside the floor by the measurement band (e.g. ACL: don't straighten past 45°).
+        const safe = Math.max(...floor) + model.base[g.measure];
+        if (value < safe) { value = Math.round(safe); reason = `${Math.round(safe - Math.max(...floor))}° inside your ${Math.max(...floor)}° limit`; }
+      }
+      return { measure: g.measure, stat: 'min', value, reason };
     }
     const ceilings = rules.filter((r) => (r.type === 'precaution_ceiling' || r.type === 'form_limit') && r.limit_deg !== undefined);
     // Cap goals only matter when a precaution limits that angle (e.g. no bending after back surgery).

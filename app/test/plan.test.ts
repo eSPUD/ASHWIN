@@ -7,18 +7,19 @@ import { lib } from './helpers';
 const store = (v: unknown) => ({ getItem: (k: string) => (k === PLAN_KEY ? JSON.stringify(v) : null) });
 
 describe('My Therapy plan', () => {
-  it('turns the patient choice into an engine card with week/approach-aware rules', () => {
+  it('turns the patient choice into an engine card with the phase table limits', () => {
     const c3 = cardFromPlan({ therapy: 'tha_posterior', side: 'left', week: 3 }, lib.templates);
     expect(c3).toMatchObject({ template: 'tha', approach: 'posterior', operated_side: 'left', post_op_week: 3 });
-    const ids = (c: typeof c3) => compile(c, lib.templates.get('tha')!, 'squat').rules.map((r) => r.id);
-    expect(ids(c3)).toContain('prec_hip_flex_90');
-    expect(ids(cardFromPlan({ therapy: 'tha_posterior', side: 'left', week: 8 }, lib.templates))).not.toContain('prec_hip_flex_90');
-    expect(ids(cardFromPlan({ therapy: 'tha_anterior', side: 'left', week: 3 }, lib.templates))).not.toContain('prec_hip_flex_90');
+    const lim = (c: typeof c3, m: string) => compile(c, lib.templates.get('tha')!, 'squat').rules.find((r) => r.measure === m && r.type === 'precaution_ceiling')?.limit_deg;
+    expect(lim(c3, 'hip_flexion')).toBe(45); // weeks 3–4: supported mini-squats 30°–45°
+    expect(lim(cardFromPlan({ therapy: 'tha_posterior', side: 'left', week: 8 }, lib.templates), 'hip_flexion')).toBe(90); // never exceeding 90°
+    expect(lim(cardFromPlan({ therapy: 'tha_posterior', side: 'left', week: 10 }, lib.templates), 'hip_flexion')).toBeUndefined(); // cleared
+    expect(lim(cardFromPlan({ therapy: 'tha_anterior', side: 'left', week: 3 }, lib.templates), 'hip_flexion')).toBeUndefined();
   });
   it('the illustrated target follows the week', () => {
     const t = (week: number) => targetAngles(compile(cardFromPlan({ therapy: 'tka', side: 'right', week }, lib.templates), lib.templates.get('tka')!, 'squat'))[0].value;
-    expect(t(2)).toBe(81); // capped under the 90° rule
-    expect(t(8)).toBe(90); // rule expired → default depth
+    expect(t(3)).toBe(36); // mini-squat to 45° minus the ±9° band
+    expect(t(10)).toBe(81); // up to 90°
   });
   it('rejects malformed saved plans', () => {
     expect(loadPlan(store({ therapy: 'tka', side: 'right', week: 4 }))).toEqual({ therapy: 'tka', side: 'right', week: 4 });
@@ -40,18 +41,30 @@ describe('eight surgeries', () => {
       for (const e of t.exercises) expect(() => compile(card, lib.templates.get(t.template)!, e)).not.toThrow();
     }
   });
-  it('spine surgery: the squat guide keeps the back upright (trunk cap) and shallow', () => {
-    const card = cardFromPlan({ therapy: 'spine', side: 'right', week: 2 }, lib.templates);
+  it('spine surgery: no squats until week 5, then shallow with an upright back', () => {
+    expect(cardFromPlan({ therapy: 'spine', side: 'right', week: 2 }, lib.templates).exercises).toEqual(['sit_to_stand']);
+    const card = cardFromPlan({ therapy: 'spine', side: 'right', week: 5 }, lib.templates);
+    expect(card.exercises).toEqual(['sit_to_stand', 'squat']);
     const tg = targetAngles(compile(card, lib.templates.get('spine')!, 'squat'));
     expect(tg.find((x) => x.measure === 'trunk_lean')).toMatchObject({ cap: true, value: 24 }); // 30 − 6.5
-    expect(tg.find((x) => x.measure === 'knee_flexion')!.value).toBe(61); // 70 − 9
-    expect(planTitle(card).title).toBe('Lower back surgery · week 2');
+    expect(tg.find((x) => x.measure === 'knee_flexion')!.value).toBe(36); // 45 − 9
+    expect(planTitle(card).title).toBe('Lower back surgery · week 5');
   });
-  it('ACL: squat limit loosens from 60° to 90° after week 4', () => {
+  it('ACL: squat depth grows with the phases (30° → 60° → 75° → 90°)', () => {
     const k = (week: number) => targetAngles(compile(cardFromPlan({ therapy: 'acl', side: 'left', week }, lib.templates), lib.templates.get('acl')!, 'squat'))
       .find((x) => x.measure === 'knee_flexion')!.value;
-    expect(k(2)).toBe(51);
-    expect(k(6)).toBe(81);
+    expect([k(1), k(3), k(5), k(7)]).toEqual([21, 51, 66, 81]);
+  });
+  it('ACL knee extension: 90°–45° arc only, so the guide stops inside the 45° floor', () => {
+    const card = cardFromPlan({ therapy: 'acl', side: 'left', week: 3 }, lib.templates);
+    const p = compile(card, lib.templates.get('acl')!, 'seated_knee_extension');
+    expect(p.rules.find((r) => r.type === 'precaution_floor')?.limit_deg).toBe(45);
+    expect(targetAngles(p)[0]).toMatchObject({ stat: 'min', value: 54 });
+    expect(cardFromPlan({ therapy: 'acl', side: 'left', week: 1 }, lib.templates).exercises).toEqual(['squat']); // no open-chain extension yet
+  });
+  it('shoulder repair: nothing camera-coached until active-assisted work in weeks 5–6', () => {
+    for (const w of [1, 2, 3, 4]) expect(cardFromPlan({ therapy: 'rcr', side: 'right', week: w }, lib.templates).exercises).toEqual([]);
+    expect(cardFromPlan({ therapy: 'rcr', side: 'right', week: 5 }, lib.templates).exercises).toEqual(['arm_abduction']);
   });
   it('no trunk cap is shown when no trunk precaution applies', () => {
     const card = cardFromPlan({ therapy: 'tka', side: 'left', week: 2 }, lib.templates);
@@ -59,24 +72,47 @@ describe('eight surgeries', () => {
   });
 });
 
-import { doseFor, doseText, therapyOf } from '../src/core/plan';
+import { doseFor, rpeFor, RED_FLAGS, EXIT_CRITERIA } from '../src/core/progression';
 
-describe('progressive dosing', () => {
-  const knee = therapyOf({ therapy: 'tka', side: 'left', week: 1 });
-  it('reps rise first, then sets, as the weeks go by', () => {
-    const d = (w: number) => doseFor(knee, w);
-    expect([d(1), d(3), d(5), d(8), d(10), d(20)].map((x) => `${x.reps}x${x.sets}`)).toEqual(['8x2', '10x2', '10x3', '12x3', '15x3', '15x4']);
-    for (let w = 2; w <= 30; w++) expect(d(w).reps * d(w).sets).toBeGreaterThanOrEqual(d(w - 1).reps * d(w - 1).sets);
+describe('master exercise dosage (per exercise, by phase)', () => {
+  it('sit to stand: 2×6 → 3×10 → 3×10 → 3×12 → 4×15 (sets and reps rise over the weeks)', () => {
+    const d = (w: number) => doseFor('tha_posterior', 'sit_to_stand', w);
+    expect([1, 3, 5, 7, 10].map((w) => `${d(w).sets}x${d(w).reps}`)).toEqual(['2x6', '3x10', '3x10', '3x12', '4x15']);
+    for (let w = 2; w <= 20; w++) expect(d(w).sets * d(w).reps).toBeGreaterThanOrEqual(d(w - 1).sets * d(w - 1).reps);
   });
-  it('shoulder plans start gentler; ACL progresses faster', () => {
-    expect(doseFor(therapyOf({ therapy: 'rcr', side: 'right', week: 1 }), 1)).toMatchObject({ reps: 5, sets: 2, perDay: 3 });
-    expect(doseFor(therapyOf({ therapy: 'acl', side: 'right', week: 1 }), 14)).toMatchObject({ reps: 20, sets: 4 });
-    expect(doseText({ reps: 8, sets: 2, perDay: 2 })).toBe('8 reps × 2 sets, twice a day');
+  it('holds and tempo notes come with the dose; surgery-specific doses override', () => {
+    expect(doseFor('tka', 'seated_knee_extension', 1)).toMatchObject({ sets: 3, reps: 10, note: '2–3 s hold at the top' });
+    expect(doseFor('tka', 'seated_knee_extension', 6)).toMatchObject({ note: '3 s lowering' });
+    expect(doseFor('hfx', 'sit_to_stand', 10)).toMatchObject({ sets: 3, reps: 15, note: '3 s up, 3 s down' });
+    expect(doseFor('spine', 'sit_to_stand', 10)).toMatchObject({ sets: 3, reps: 20 });
   });
-  it('the rep target the coach counts to follows the week', () => {
-    const reps = (week: number) => compile(cardFromPlan({ therapy: 'tka', side: 'left', week }, lib.templates), lib.templates.get('tka')!, 'squat')
-      .rules.find((r) => r.type === 'count_target')!.min_reps;
-    expect(reps(1)).toBe(8);
-    expect(reps(10)).toBe(15);
+  it('the rep target the coach counts to is per exercise and follows the week', () => {
+    const reps = (week: number, ex: 'squat' | 'seated_knee_extension') => compile(cardFromPlan({ therapy: 'tka', side: 'left', week }, lib.templates), lib.templates.get('tka')!, ex)
+      .rules.filter((r) => r.type === 'count_target').map((r) => r.min_reps);
+    expect(reps(1, 'seated_knee_extension')).toEqual([10]); // generic 10-rep rule switched off; one per-exercise target
+    expect(reps(3, 'squat')).toEqual([10]);
+    expect(reps(10, 'squat')).toEqual([15]);
+  });
+  it('RPE targets, exit criteria and red flags come from the plan', () => {
+    expect([1, 5, 10].map((w) => rpeFor(w).range)).toEqual(['2–4 / 10', '5–6 / 10', '6–8 / 10']);
+    expect(Object.keys(EXIT_CRITERIA)).toHaveLength(8);
+    expect(RED_FLAGS.map((f) => f.group)).toEqual(['Circulation or infection', 'Mechanical', 'Nerves']);
+  });
+});
+
+import { currentPlan, rememberForSession, SESSION_PLAN_KEY } from '../src/core/plan';
+
+describe('plan kept in session memory', () => {
+  const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+  it('the plan chosen this session wins over the saved plan, which is the fallback', () => {
+    const session = mem(), saved = mem();
+    saved.setItem(PLAN_KEY, JSON.stringify({ therapy: 'tka', side: 'left', week: 2 }));
+    expect(currentPlan(session, saved)).toEqual({ therapy: 'tka', side: 'left', week: 2 });
+    rememberForSession({ therapy: 'acl', side: 'right', week: 5 }, session);
+    expect(session.getItem(SESSION_PLAN_KEY)).toContain('acl');
+    expect(currentPlan(session, saved)).toEqual({ therapy: 'acl', side: 'right', week: 5 });
+  });
+  it('no plan anywhere → null (the session page falls back to example plans)', () => {
+    expect(currentPlan(mem(), mem())).toBeNull();
   });
 });
