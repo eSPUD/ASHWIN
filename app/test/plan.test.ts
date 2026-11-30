@@ -58,3 +58,25 @@ describe('eight surgeries', () => {
     expect(targetAngles(compile(card, lib.templates.get('tka')!, 'squat')).some((x) => x.measure === 'trunk_lean')).toBe(false);
   });
 });
+
+import { doseFor, doseText, therapyOf } from '../src/core/plan';
+
+describe('progressive dosing', () => {
+  const knee = therapyOf({ therapy: 'tka', side: 'left', week: 1 });
+  it('reps rise first, then sets, as the weeks go by', () => {
+    const d = (w: number) => doseFor(knee, w);
+    expect([d(1), d(3), d(5), d(8), d(10), d(20)].map((x) => `${x.reps}x${x.sets}`)).toEqual(['8x2', '10x2', '10x3', '12x3', '15x3', '15x4']);
+    for (let w = 2; w <= 30; w++) expect(d(w).reps * d(w).sets).toBeGreaterThanOrEqual(d(w - 1).reps * d(w - 1).sets);
+  });
+  it('shoulder plans start gentler; ACL progresses faster', () => {
+    expect(doseFor(therapyOf({ therapy: 'rcr', side: 'right', week: 1 }), 1)).toMatchObject({ reps: 5, sets: 2, perDay: 3 });
+    expect(doseFor(therapyOf({ therapy: 'acl', side: 'right', week: 1 }), 14)).toMatchObject({ reps: 20, sets: 4 });
+    expect(doseText({ reps: 8, sets: 2, perDay: 2 })).toBe('8 reps × 2 sets, twice a day');
+  });
+  it('the rep target the coach counts to follows the week', () => {
+    const reps = (week: number) => compile(cardFromPlan({ therapy: 'tka', side: 'left', week }, lib.templates), lib.templates.get('tka')!, 'squat')
+      .rules.find((r) => r.type === 'count_target')!.min_reps;
+    expect(reps(1)).toBe(8);
+    expect(reps(10)).toBe(15);
+  });
+});

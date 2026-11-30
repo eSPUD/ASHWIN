@@ -449,3 +449,28 @@ p.small { font-size: 12.5px; margin: 10px 0 0; }
 [hidden] { display: none !important; }
 /* Progress runs along the bottom edge of the tab bar: green = done, dark = current, grey = ahead */
 .tab-progress { left: 0; right: 0; top: auto; bottom: 0; height: 4px; border-radius: 4px; z-index: 1; }
+
+/* Dose progression */
+.week-dose { margin: 10px 0 0; font-size: 14.5px; }
+.dose-box { display: grid; grid-template-columns: 240px 1fr; gap: 24px; align-items: stretch; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; }
+.dose-box .label { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 6px; }
+.dose-now b { display: block; font-size: 20px; font-weight: 500; line-height: 1.3; }
+.dose-now small { color: var(--muted); font-size: 12px; }
+.dose-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.dose-step { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.dose-step .bar-wrap { height: 44px; width: 18px; display: flex; align-items: flex-end; }
+.dose-step .bar { width: 100%; border-radius: 4px 4px 0 0; background: var(--line); }
+.dose-step.past .bar { background: color-mix(in srgb, var(--ok) 45%, transparent); }
+.dose-step.now { background: color-mix(in srgb, var(--fg) 7%, transparent); box-shadow: inset 0 0 0 1.5px var(--fg); }
+.dose-step.now .bar { background: var(--fg); }
+.dose-step b { font-size: 14px; font-weight: 600; }
+.dose-step small { font-size: 11px; color: var(--soft); }
+.dose-step span { font-size: 11px; color: var(--muted); }
+@media (max-width: 1100px) { .dose-box { grid-template-columns: 1fr; } }
+
+.side-foot { border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 6%, transparent); }
+.side-foot b { color: var(--ok); }
+.side-foot .lock { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+header.topbar { padding: 16px 24px; }
+/* Logo and ASHWIN title centered at the top of the left menu */
+.side-brand { justify-content: center; padding: 6px 0 20px; }

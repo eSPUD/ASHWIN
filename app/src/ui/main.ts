@@ -14,7 +14,7 @@ import { Narration, listVisionModels, narrate, templateNarration, unload, warmUp
 import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
 import { Cue, CueEngine } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
-import { cardFromPlan, loadPlan, therapyOf } from '../core/plan';
+import { cardFromPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
@@ -32,8 +32,9 @@ const ctx = canvas.getContext('2d')!;
 const MY_PLAN = loadPlan();
 const MY_CARD = MY_PLAN ? cardFromPlan(MY_PLAN, TEMPLATES) : null;
 const ALL_CARDS: Card[] = MY_CARD ? [MY_CARD, ...CARDS] : CARDS;
-/** Sets per exercise in a session (from the chosen therapy; 3 for the example plans). */
-const SETS_PER_EXERCISE = MY_PLAN ? therapyOf(MY_PLAN).setsPerExercise : 3;
+/** Sets per exercise this week (from the plan's dose progression; 3 for the example plans). */
+const DOSE = MY_PLAN ? doseFor(therapyOf(MY_PLAN), MY_PLAN.week) : null;
+const setsGoal = () => (state.card === MY_CARD && DOSE ? DOSE.sets : 3);
 /** Seconds without a new rep before a set ends by itself. */
 const IDLE_END_S = 12;
 /** Longest wait for the patient to get into position before starting anyway. */
@@ -140,14 +141,14 @@ function renderPlan() {
   // Today's exercises.
   $('exercise-list').innerHTML = state.card.exercises.map((e) => {
     const done = state.sets[e] ?? 0;
-    const status = done >= SETS_PER_EXERCISE ? '<span class="done">✓ Done</span>' : `<span>${done} of ${SETS_PER_EXERCISE} sets</span>`;
+    const status = done >= setsGoal() ? '<span class="done">✓ Done</span>' : `<span>${done} of ${setsGoal()} sets</span>`;
     return `<li><button data-ex="${e}" class="${e === state.exercise ? 'active' : ''}"><span class="ex-name">${esc(EXERCISES[e].label)}</span>${status}</button></li>`;
   }).join('');
   $('exercise-list').querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => selectExercise(b.dataset.ex as ExerciseId)));
 
   // Exercise header.
   const idx = state.card.exercises.indexOf(state.exercise);
-  $('exercise-step').textContent = `Exercise ${idx + 1} of ${state.card.exercises.length} · set ${Math.min((state.sets[state.exercise] ?? 0) + 1, SETS_PER_EXERCISE)} of ${SETS_PER_EXERCISE}`;
+  $('exercise-step').textContent = `Exercise ${idx + 1} of ${state.card.exercises.length} · set ${Math.min((state.sets[state.exercise] ?? 0) + 1, setsGoal())} of ${setsGoal()}`;
   $('exercise-title').textContent = EXERCISES[state.exercise].label;
   const tp = state.targets.find((x) => x.measure === EXERCISES[state.exercise].primary);
   $('setup-hint').textContent = `${setupText(EXERCISES[state.exercise].setup, state.card.surgery)}${tp ? ` Aim for the green outline: ${tp.stat === 'min' ? 'straighten to within' : 'about'} ${tp.value}° ${WORD[tp.measure]}.` : ''}`;
@@ -158,7 +159,7 @@ function renderPlan() {
   const icon = (s: string) => (s === 'safety' ? '<i class="ic warn">!</i>' : s === 'ask' ? '<i class="ic ask">?</i>' : '<i class="ic goal">◎</i>');
   const count = p.rules.find((r) => r.type === 'count_target');
   $('precautions').innerHTML = rules.map((r) => `<li class="sev-${r.severity}">${icon(r.severity)}<span>${esc(r.text)}</span></li>`).join('')
-    + (count ? `<li class="sev-progress"><i class="ic goal">◎</i><span>${count.min_reps} repetitions per set, ${SETS_PER_EXERCISE} sets.</span></li>` : '');
+    + (count ? `<li class="sev-progress"><i class="ic goal">◎</i><span>${count.min_reps} repetitions per set, ${setsGoal()} sets${state.card === MY_CARD && DOSE ? `, ${DOSE.perDay === 1 ? 'once' : DOSE.perDay === 2 ? 'twice' : `${DOSE.perDay} times`} a day` : ''}.</span></li>` : '');
   updateStartButton();
 }
 
@@ -217,9 +218,9 @@ function onMainButton() {
   if (state.phase === 'review' && state.lastDecision) {
     if (state.lastDecision.action === 'flag') return; // the patient has been told to stop
     const done = state.sets[state.exercise] ?? 0;
-    if (state.lastDecision.action !== 'remeasure' && done >= SETS_PER_EXERCISE) {
+    if (state.lastDecision.action !== 'remeasure' && done >= setsGoal()) {
       const i = state.card.exercises.indexOf(state.exercise);
-      const next = state.card.exercises.slice(i + 1).find((e) => (state.sets[e] ?? 0) < SETS_PER_EXERCISE);
+      const next = state.card.exercises.slice(i + 1).find((e) => (state.sets[e] ?? 0) < setsGoal());
       if (next) { selectExercise(next); return; }
       say('That is everything for today. Well done.', true);
       return;
@@ -237,12 +238,12 @@ function updateStartButton() {
   else if (state.phase === 'review' && state.lastDecision) {
     const done = state.sets[state.exercise] ?? 0;
     const i = state.card.exercises.indexOf(state.exercise);
-    const hasNext = state.card.exercises.slice(i + 1).some((e) => (state.sets[e] ?? 0) < SETS_PER_EXERCISE);
-    b.textContent = nextStepLabel(state.lastDecision.action, done, SETS_PER_EXERCISE, hasNext);
+    const hasNext = state.card.exercises.slice(i + 1).some((e) => (state.sets[e] ?? 0) < setsGoal());
+    b.textContent = nextStepLabel(state.lastDecision.action, done, setsGoal(), hasNext);
     b.disabled = state.lastDecision.action === 'flag';
   } else {
     const done = state.sets[state.exercise] ?? 0;
-    b.textContent = done >= SETS_PER_EXERCISE ? 'Do an extra set' : `Start set ${done + 1} of ${SETS_PER_EXERCISE}`;
+    b.textContent = done >= setsGoal() ? 'Do an extra set' : `Start set ${done + 1} of ${setsGoal()}`;
   }
 }
 

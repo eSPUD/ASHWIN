@@ -24,11 +24,11 @@
         <li><b>~6°</b>hip and knee angle error, seen side-on</li>
         <li><b>~50</b>frames per second on a MacBook GPU</li>
       </ul>
-      <div class="side-foot"><b><span class="dot"></span>Fully private</b>All AI runs on this computer. No cloud, no account, no uploads.</div>
+      <div class="side-foot"><b><svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Fully private</b>On-device AI assistance for healing, wellness and neuro-rehabilitation. No cloud, no account, no uploads.</div>
     </aside>
     <div class="page">
       <header class="topbar">
-        <a class="wordmark" href="/"><p class="expansion"><b>A</b>daptive <b>S</b>ystem for <b>H</b>ealing, <b>W</b>ellness, and <b>I</b>ntegrated <b>N</b>euro-rehabilitation</p><span class="privacy-tag"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Fully private, on-device AI assistance for healing, wellness and neuro-rehabilitation</span></a>
+        <a class="wordmark" href="/"><p class="expansion"><b>A</b>daptive <b>S</b>ystem for <b>H</b>ealing, <b>W</b>ellness, and <b>I</b>ntegrated <b>N</b>euro-rehabilitation</p></a>
       </header>
       <main class="therapy-main">
         <div class="tabs" role="tablist" aria-label="Set up your therapy">
@@ -57,6 +57,7 @@
             <div>
               <p class="panel-lede">How many weeks since your surgery?</p>
               <div class="week-ctl"><button id="week-dec" aria-label="One week less">−</button><output id="week-val">1</output><button id="week-inc" aria-label="One week more">+</button><span class="muted" id="week-phase"></span></div>
+              <p class="week-dose" id="week-dose"></p>
               <p class="muted small">Week 1 is the week of your operation. Your physiotherapist can tell you which week to use.</p>
             </div>
           </div>
@@ -77,6 +78,10 @@
           </div>
           <div id="precaution-summary" class="precaution-summary"></div>
           <div id="goal-summary" class="goal-summary"></div>
+          <div class="dose-box">
+            <div class="dose-now"><span class="label">This week's dose</span><b id="dose-now">—</b><small id="dose-note"></small></div>
+            <div class="dose-prog"><span class="label">How your dose builds up</span><div id="dose-strip" class="dose-strip" role="list"></div></div>
+          </div>
           <div class="ex-head">
             <h2>Exercises for this week</h2>
             <p class="muted">Prescribed in your plan by your physiotherapist (example protocol). Grey: start position. Green: this week's target.</p>

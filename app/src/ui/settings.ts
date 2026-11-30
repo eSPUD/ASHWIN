@@ -8,7 +8,7 @@ import { EXERCISES } from '../core/exercises';
 import { compile } from '../core/protocol';
 import { targetAngles } from '../core/target';
 import { SEED_MODEL, withCalibration, DeltaModel } from '../core/uncertainty';
-import { DEFAULT_PLAN, MAX_WEEK, MIN_WEEK, PLAN_KEY, PlanChoice, THERAPIES, cardFromPlan, loadPlan, phaseOf, therapyOf } from '../core/plan';
+import { DEFAULT_PLAN, MAX_WEEK, MIN_WEEK, PLAN_KEY, PlanChoice, THERAPIES, cardFromPlan, doseFor, doseText, loadPlan, phaseOf, therapyOf } from '../core/plan';
 import { WORD, planTitle, setupText } from '../core/plain';
 import { illustrate } from './illustrate';
 
@@ -70,13 +70,13 @@ function render() {
   // Tab summaries
   $('sum-surgery').textContent = t.title;
   $('sum-sideweek').textContent = t.noSide ? `Week ${plan.week}` : `${plan.side[0].toUpperCase()}${plan.side.slice(1)} ${t.joint} · week ${plan.week}`;
-  $('sum-details').textContent = `${phase.name} · ${t.exercises.length} exercise${t.exercises.length > 1 ? 's' : ''}`;
+  { const d = doseFor(t, plan.week); $('sum-details').textContent = `${phase.name} · ${t.exercises.length} exercise${t.exercises.length > 1 ? 's' : ''} · ${d.reps} × ${d.sets}`; }
 
   // 1. Surgery
   $('therapy-options').innerHTML = THERAPIES.map((x) => `
     <button role="radio" aria-checked="${x.id === plan.therapy}" data-id="${x.id}" class="therapy-opt ${x.id === plan.therapy ? 'chosen' : ''}">
       <span class="t-title">${esc(x.title)}</span><span class="t-sum">${esc(x.summary)}</span>
-      <span class="t-meta">${x.exercises.length} exercise${x.exercises.length > 1 ? 's' : ''} · ${x.setsPerExercise} sets each</span>
+      <span class="t-meta">${x.exercises.length} exercise${x.exercises.length > 1 ? 's' : ''} · builds from ${x.progression[0].reps} × ${x.progression[0].sets} to ${x.progression.at(-1)!.reps} × ${x.progression.at(-1)!.sets}</span>
     </button>`).join('');
   $('therapy-options').querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => { plan = { ...plan, therapy: b.dataset.id! }; update(); }));
 
@@ -95,6 +95,24 @@ function render() {
   $<HTMLButtonElement>('week-inc').disabled = plan.week >= MAX_WEEK;
 
   // 3. This week's plan
+  const dose = doseFor(t, plan.week);
+  $('week-dose').innerHTML = `This week: <b>${doseText(dose)}</b>`;
+  $('dose-now').textContent = doseText(dose);
+  $('dose-note').textContent = `per exercise · weeks ${dose.from}–${dose.to >= MAX_WEEK ? `${dose.from}+` : dose.to}`.replace(/weeks (\d+)–\1\+/, 'from week $1');
+  // Progression strip: each step's reps × sets; bar height = repetitions per session; current step highlighted.
+  const perSessionMax = Math.max(...t.progression.map((st) => st.reps * st.sets));
+  let from = 1;
+  $('dose-strip').innerHTML = t.progression.map((st) => {
+    const now = plan.week >= from && plan.week <= st.to;
+    const label = st.to >= MAX_WEEK ? `wk ${from}+` : from === st.to ? `wk ${from}` : `wk ${from}–${st.to}`;
+    const total = st.reps * st.sets;
+    const past = st.to < plan.week;
+    const html = `<div role="listitem" class="dose-step ${now ? 'now' : past ? 'past' : ''}" title="${label}: ${doseText(st)} (${total} reps per session)">
+      <div class="bar-wrap"><div class="bar" style="height:${Math.round((total / perSessionMax) * 100)}%"></div></div>
+      <b>${st.reps} × ${st.sets}</b><small>${st.perDay}× a day</small><span>${label}</span></div>`;
+    from = st.to + 1;
+    return html;
+  }).join('');
   const card = cardFromPlan(plan, TEMPLATES);
   const tpl = TEMPLATES.get(card.template)!;
   $('phase-eyebrow').textContent = `${phase.name} · ${phase.weeks}`;
@@ -115,7 +133,7 @@ function render() {
     return `<article class="ex-card">
       <div class="ex-ill">${illustrate(e, targets, plan.side)}</div>
       <div class="ex-body">
-        <div class="ex-top"><h3>${esc(ex.label)}</h3><span class="dose">${count} reps × ${t.setsPerExercise} sets</span></div>
+        <div class="ex-top"><h3>${esc(ex.label)}</h3><span class="dose">${count} reps × ${dose.sets} sets</span></div>
         <p class="ex-purpose">${esc(ex.purpose ?? '')}</p>
         <ol class="ex-steps">${(ex.steps ?? []).map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
         <dl class="ex-facts">
