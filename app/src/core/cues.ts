@@ -22,6 +22,8 @@ const COOLDOWN_S: Record<CueId, number> = {
   safety_over: 3, view_turn: 6, view_visible: 6, safety_near: 4, form: 6,
   last_one: 0, hold: 2, target_hit: 4, hold_done: 2, count: 0, undershoot: 8, pace: 10,
 };
+/** Break between repetitions (s): the coach counts it down and says "go". */
+export const REST_S = 10;
 /** Say "hold it" once the patient has paused this long at the end of the range (s). */
 export const HOLD_PROMPT_S = 0.4;
 /** Minimum silence between non-interrupting cues (s). */
@@ -73,7 +75,8 @@ export class CueEngine {
   /** Pick the highest-priority eligible cue, honouring cooldowns and the global gap. */
   private choose(cands: Omit<Cue, 'priority' | 'interrupt'>[], t: number): Cue | null {
     const ok = cands
-      .map((c) => ({ ...c, priority: PRIORITY[c.id], interrupt: c.id === 'safety_over' }))
+      // "Relax back to the start" ends the hold, so it cuts in rather than wait its turn.
+      .map((c) => ({ ...c, priority: PRIORITY[c.id], interrupt: c.id === 'safety_over' || c.id === 'hold_done' }))
       .filter((c) => t - (this.lastById.get(c.id) ?? -Infinity) >= COOLDOWN_S[c.id])
       .filter((c) => c.interrupt || t - this.lastSpoken >= GLOBAL_GAP_S)
       .sort((a, b) => b.priority - a.priority);
@@ -135,7 +138,7 @@ export class CueEngine {
     // Time at position: prompt the hold at the end of the range, then release it when done.
     if (need && fs.repActive && safe) {
       if (fs.holdS >= HOLD_PROMPT_S && fs.holdS < need && !this.perRep.has('hold') && !this.perRep.has('target_hit')) cands.push({ id: 'hold', text: 'Hold it there.' });
-      if (need >= 2 && fs.holdS >= need && !this.perRep.has('hold_done')) cands.push({ id: 'hold_done', text: 'And relax.' });
+      if (fs.holdS >= need && !this.perRep.has('hold_done')) cands.push({ id: 'hold_done', text: 'Good. Now relax back to the start.' });
     }
 
     const c = this.choose(cands, t);
@@ -144,14 +147,19 @@ export class CueEngine {
     return c;
   }
 
-  /** Called when a repetition completes: the count, plus a nudge if the rep fell short. */
-  rep(count: number, rep: RepSummary, t: number): Cue | null {
+  /**
+   * Called when a repetition completes: how many reps are done, a nudge if the rep fell short,
+   * and (unless the set is complete) the break before the next one.
+   */
+  rep(count: number, rep: RepSummary, t: number, restS = 0): Cue | null {
     const min = this.o.minReps;
     const n = NUM[count] ?? String(count);
+    const done = `${n} ${count === 1 ? 'rep' : 'reps'} done.`;
+    const finished = !!min && count >= min;
     let id: CueId = 'count';
-    let text = n;
-    if (min && count === min - 1) { id = 'last_one'; text = `${n}. Last one.`; }
-    else if (min && count >= min) text = `${n}. Done.`;
+    let text = done;
+    if (min && count === min - 1) { id = 'last_one'; text = `${done} One more to go.`; }
+    else if (finished) text = `${n}. All done.`;
     const tgt = this.o.targets.find((x) => x.measure === this.o.exercise.primary);
     const short = tgt?.stat === 'max' && Number.isFinite(this.repPeak) && this.repPeak < tgt.value - 10
       && !this.perRep.has('target_hit') && !this.perRep.has('safety_near');
@@ -162,6 +170,7 @@ export class CueEngine {
       text = `${text.endsWith('.') ? text : text + '.'} ${nudge}`;
       this.lastById.set('undershoot', t);
     }
+    if (restS > 0 && !finished) text += ` Rest for ${NUM[restS]?.toLowerCase() ?? restS} seconds.`;
     this.perRep.clear();
     this.repPeak = NaN;
     // Counts are short and expected, so they pass the global gap (but never interrupt).

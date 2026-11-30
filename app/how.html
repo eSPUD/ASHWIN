@@ -23,6 +23,7 @@
         <a href="/coach.html" title="Start Session"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 7v6l-3 7M12 13l3 7M7 10h10"/></svg><span>Start Session</span></a>
         <a href="/settings.html" title="My Therapy"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>My Therapy</span></a>
         <a href="/report.html" title="Session Report"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Session Report</span></a>
+        <a href="/history.html" title="Ask My History"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span>Ask My History</span></a>
         <a href="/how.html" class="active" aria-current="page" title="How it works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><span>How it works</span></a>
       </nav>
       <ul class="side-stats">
@@ -43,18 +44,29 @@
         <h2>The main workflow</h2>
         <pre class="mermaid">
 flowchart LR
-  CAM["Webcam<br/>face pixelated"] --> POSE["Pose model<br/>joint angles ± error band"]
-  PLAN["Your plan<br/>surgery · side · week"] --> RULES{"Safety rules<br/>pass · fail · unsure"}
-  POSE --> RULES
-  RULES --> COACH["Coach<br/>live voice cues + glow"]
-  RULES --> REPORT["Session report<br/>for your care team"]
+  CAM["Webcam<br/>face pixelated"] --> PER["Perception<br/>joint angles ± error band"]
+  PLAN["Your plan + questionnaire<br/>surgery · side · week"] --> SAFE{"Safety engine<br/>decides: pass · fail · unsure"}
+  PER --> SAFE
+  SAFE --> CO["Coordinator<br/>coaching action"]
+  CO --> COACH["Live voice cues + glow"]
+  CO -.-> NAR["Narrator agent<br/>after-set feedback"]
+  CO --> LOG[("Saved sessions<br/>on this computer")]
+  LOG -.-> REV["Progress reviewer agent<br/>weekly notes for the physio"]
+  LOG -.-> HIS["History assistant agent<br/>chat about your sessions"]
+  PLAN -.-> EXP["Questionnaire assistant<br/>explains questions"]
         </pre>
         <ol class="how-steps">
           <li><b>See.</b> MediaPipe tracks your body in the browser and measures joint angles, each with an honest error band.</li>
-          <li><b>Check.</b> Fixed rules from your plan decide every pass or fail. If the error band straddles a limit, the answer is "unsure", never a guess.</li>
-          <li><b>Coach.</b> You hear short spoken cues and see a green or red glow. A local language model only puts the result into words.</li>
-          <li><b>Report.</b> Each set is saved on this device and summarised for your doctor or physiotherapist.</li>
+          <li><b>Check.</b> The safety engine applies fixed rules from your plan and decides every pass or fail. If the error band straddles a limit, the answer is "unsure", never a guess.</li>
+          <li><b>Coach.</b> You hear short spoken cues and see a green or red glow, chosen by the coordinator from the safety engine's verdict.</li>
+          <li><b>Explain and review.</b> Four AI agents running on this computer handle the soft jobs: wording feedback, explaining questions, drafting weekly notes, and answering questions about your history. Dashed arrows: they advise, they never decide.</li>
         </ol>
+      </section>
+
+      <section>
+        <h2>The agents</h2>
+        <p>Only one part decides: the safety engine. The AI agents can only word, explain or summarise, and each one's output is checked (verdict unchanged, every number from your data, no medical advice). If an agent fails the check or is offline, you get a standard sentence instead.</p>
+        <table class="doc-table agents-table"><thead><tr><th>Agent</th><th>Runs on</th><th>Role</th><th>What it does</th><th>Guardrails</th></tr></thead><tbody id="agents-body"></tbody></table>
       </section>
 
       <p class="muted">

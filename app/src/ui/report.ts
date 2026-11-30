@@ -7,6 +7,10 @@ import { simDayKey } from '../core/clock';
 import { Report, SetRecord, buildReport, heldCount, loadRecords, reportText, setPeak } from '../core/report';
 import { QResponse, QUESTIONS, answerText, isTriage, loadResponses } from '../core/questionnaire';
 import { RED_FLAGS } from '../core/progression';
+import { ReviewDraft, reviewWeek } from '../core/agents/reviewer';
+import { pickModel } from '../core/agents/llm';
+import { weekFacts } from '../core/agents/tools';
+import { planInfo } from './planinfo';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -18,6 +22,7 @@ const VERDICT: Record<string, [string, string]> = { on_track: ['✓', 'On track'
 const records = loadRecords();
 const responses = loadResponses();
 let report: Report | null = null;
+let review: ReviewDraft | null = null;
 
 function prescribedFor(planId: string) {
   // If this is the patient's own current plan, list every exercise prescribed today, done or not.
@@ -37,7 +42,7 @@ function populate() {
   const daySel = $<HTMLSelectElement>('rep-day');
   daySel.innerHTML = days.length ? days.map((d) => `<option value="${d}">${dayLabel(d)}${d === today ? ' (today)' : ''}</option>`).join('') : '<option value="">No sessions yet</option>';
   daySel.value = days.includes(today) ? today : days[0] ?? '';
-  daySel.onchange = () => { populatePlans(); render(); };
+  daySel.onchange = () => { populatePlans(); render(); bindReview(); };
   populatePlans();
 }
 
@@ -48,7 +53,7 @@ function populatePlans() {
   for (const r of records.filter((x) => x.day === day)) plans.set(r.plan.id, r.plan);
   const sel = $<HTMLSelectElement>('rep-plan');
   sel.innerHTML = plans.size ? [...plans.values()].map((p) => `<option value="${p.id}">${esc(p.title)}${p.mine ? '' : ' (example plan)'}</option>`).join('') : '<option value="">—</option>';
-  sel.onchange = render;
+  sel.onchange = () => { render(); bindReview(); };
 }
 
 /** Small per-exercise chart: each set's peak (± error) against the target and the limit. */
@@ -79,6 +84,7 @@ function render() {
   const day = $<HTMLSelectElement>('rep-day').value;
   const planId = $<HTMLSelectElement>('rep-plan').value;
   const el = $('report');
+  review = null;
   if (!day || !planId) {
     el.innerHTML = `<div class="report-empty"><h2>No sessions recorded yet</h2><p>Complete a set on the <a href="/coach.html">Start Session</a> page and your report will appear here.</p></div>`;
     report = null;
@@ -117,6 +123,7 @@ function render() {
       <div class="kpi ${r.pain.maxLevel === 'severe' ? 'bad' : r.pain.maxLevel === 'moderate' ? 'warn' : ''}"><span class="label">Highest pain</span><b class="small">${r.pain.maxLevel === 'not asked' ? '—' : r.pain.maxLevel === 'none' ? 'None/mild' : r.pain.maxLevel[0].toUpperCase() + r.pain.maxLevel.slice(1)}</b><small>${r.pain.none + r.pain.moderate + r.pain.severe} check-in(s)</small></div>
     </section>
     <section class="rep-sec"><h2>Notes for the clinician</h2><ul class="rep-notes">${notes.map((n) => `<li>${n}</li>`).join('')}</ul></section>
+    <section class="rep-sec"><h2>Weekly notes for the physiotherapist</h2><div id="rep-review" class="rep-review">${reviewHtml()}</div></section>
     <section class="rep-sec"><h2>Patient questionnaire</h2><div class="rep-q">${qCard('pre', r.pre)}${qCard('post', r.post)}</div></section>
     <section class="rep-sec"><h2>By exercise</h2>
       <div class="rep-ex">${r.exercises.map((e) => {
@@ -140,6 +147,29 @@ function render() {
     </section>`;
 }
 
+/** The progress reviewer's draft (AI-written, from the week's saved data), or the button to make one. */
+function reviewHtml(): string {
+  const day = $<HTMLSelectElement>('rep-day').value;
+  if (!review) return `<div class="rv-head"><span class="muted">The progress reviewer (a local AI agent) can read the 7 days up to ${esc(day)} and draft notes for your physiotherapist.</span><button type="button" id="rv-make">Draft weekly notes</button></div>`;
+  const li = (xs: string[]) => xs.map((x) => `<li>${esc(x)}</li>`).join('');
+  return `<div class="rv-head"><b>Week to ${esc(day)}</b><span class="rv-tag">${review.source === 'model' ? `Draft written by the progress reviewer (local AI). Check it against the tables below.` : `Standard summary${review.note ? ` (${esc(review.note)})` : ''}`}</span></div>
+    <p>${esc(review.summary)}</p>
+    ${review.safetyEvents.length ? `<h3>Precaution events (from the measurements)</h3><ul class="rv-safety">${li(review.safetyEvents)}</ul>` : ''}
+    ${review.observations.length ? `<h3>Observations</h3><ul>${li(review.observations)}</ul>` : ''}
+    ${review.discuss.length ? `<h3>To discuss with the patient</h3><ul>${li(review.discuss)}</ul>` : ''}`;
+}
+
+async function makeReview() {
+  const btn = document.getElementById('rv-make') as HTMLButtonElement | null;
+  if (btn) { btn.disabled = true; btn.textContent = 'Drafting…'; }
+  const model = await pickModel();
+  const facts = weekFacts({ records, responses, today: $<HTMLSelectElement>('rep-day').value, plan: planInfo });
+  review = await reviewWeek(model ? { model } : null, facts);
+  $('rep-review').innerHTML = reviewHtml();
+  bindReview();
+}
+function bindReview() { const b = document.getElementById('rv-make'); if (b) b.onclick = () => void makeReview(); }
+
 /** One questionnaire's answers as a compact card (stop-sign answers highlighted). */
 function qCard(part: 'pre' | 'post', q?: QResponse): string {
   const name = part === 'pre' ? 'Before the session' : 'After the session';
@@ -154,11 +184,19 @@ function qCard(part: 'pre' | 'post', q?: QResponse): string {
 
 populate();
 render();
+bindReview();
+
+/** Append the weekly notes, clearly labelled, when one has been drafted. */
+function withReview(text: string): string {
+  if (!review) return text;
+  const head = review.source === 'model' ? 'Weekly notes (AI-drafted on the patient\'s device; please verify):' : 'Weekly notes:';
+  return [text, '', head, review.summary, ...review.safetyEvents.map((x) => `- Precaution: ${x}`), ...review.observations.map((x) => `- ${x}`), ...review.discuss.map((x) => `- Ask: ${x}`)].join('\n');
+}
 
 $('rep-print').onclick = () => window.print();
 $('rep-copy').onclick = async () => {
   if (!report) return;
-  await navigator.clipboard.writeText(reportText(report)).catch(() => {});
+  await navigator.clipboard.writeText(withReview(reportText(report))).catch(() => {});
   $('rep-copy').textContent = 'Copied ✓';
   setTimeout(() => { $('rep-copy').textContent = 'Copy summary'; }, 1800);
 };
@@ -166,7 +204,7 @@ $('rep-email').onclick = () => {
   if (!report) return;
   // Opens the patient's own email app with the summary; nothing is sent automatically.
   const subject = `ASHWIN session report: ${dayLabel(report.day)}`;
-  location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(reportText(report))}`;
+  location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(withReview(reportText(report)))}`;
 };
 $('rep-json').onclick = () => {
   if (!report) return;

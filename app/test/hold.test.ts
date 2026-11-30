@@ -75,7 +75,13 @@ describe('hold rule', () => {
     const fs = (t: number, holdS: number) => ({ t, repActive: true, primaryValue: 60, holdS, filtered: { 'knee_flexion:left': knee } });
     expect(e.frame(fs(0, 0.1))).toBeNull();
     expect(e.frame(fs(0.5, 0.5))?.text).toBe('Hold it there.');
-    expect(e.frame(fs(3, 2.1))?.text).toBe('And relax.');
+    expect(e.frame(fs(3, 2.1))).toMatchObject({ text: 'Good. Now relax back to the start.', interrupt: true });
     expect(e.rep(1, { ...rep({}), holdS: 0.4 }, 10)?.text).toMatch(/Hold 2 seconds at the end/);
+  });
+  it('after each rep the coach says how many are done and starts a 10-second break', () => {
+    const e = new CueEngine({ exercise: EXERCISES.squat, rules: [], targets: [], side: 'left', minReps: 10, holdS: 1 });
+    expect(e.rep(3, { ...rep({}), holdS: 1.2 }, 10, 10)?.text).toBe('Three reps done. Rest for ten seconds.');
+    expect(e.rep(9, { ...rep({}), holdS: 1.2 }, 30, 10)?.text).toBe('Nine reps done. One more to go. Rest for ten seconds.');
+    expect(e.rep(10, { ...rep({}), holdS: 1.2 }, 50, 10)?.text).toBe('Ten. All done.'); // no break after the last rep
   });
 });

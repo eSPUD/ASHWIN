@@ -48,8 +48,8 @@ describe('live verbal cues', () => {
     const e = engine();
     e.frame(frame(0, 30, 40)); // shallow rep: peak knee 40 vs target 90
     const c = e.rep(3, { index: 2, tStart: 0, tEnd: 1, extremes: {} }, 2);
-    expect(c!.text).toBe('Three. A bit deeper next time.');
-    expect(e.rep(9, { index: 8, tStart: 0, tEnd: 1, extremes: {} }, 30)!.text).toBe('Nine. Last one.');
+    expect(c!.text).toBe('Three reps done. A bit deeper next time.');
+    expect(e.rep(9, { index: 8, tStart: 0, tEnd: 1, extremes: {} }, 30)!.text).toBe('Nine reps done. One more to go.');
   });
 });
 

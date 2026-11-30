@@ -15,6 +15,7 @@ export default defineConfig({
         how: resolve(__dirname, 'how.html'),
         settings: resolve(__dirname, 'settings.html'),
         report: resolve(__dirname, 'report.html'),
+        history: resolve(__dirname, 'history.html'),
       },
     },
   },

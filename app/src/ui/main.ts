@@ -12,7 +12,7 @@ import { Evaluation, EvidenceRow, evaluate } from '../core/rules';
 import { Decision, decide } from '../core/policy';
 import { Narration, listVisionModels, narrate, templateNarration, unload, warmUp } from '../core/narrator';
 import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
-import { Cue, CueEngine, limitState } from '../core/cues';
+import { Cue, CueEngine, REST_S, limitState } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
 import { simDayKey, simNow } from '../core/clock';
 import { SetRecord, buildReport, loadRecords, reportText, saveRecord } from '../core/report';
@@ -20,6 +20,8 @@ import { activeExercises, cardFromPlan, currentPlan, doseFor, loadPlan, therapyO
 import { PHASES, PhaseEntry, RED_FLAGS, entryFor, exerciseForPhase, phaseFor, phaseLabel, rpeFor } from '../core/progression';
 import { Answers, Part, QResponse, QUESTIONS, findResponse, isTriage, loadResponses, postOutcome, preHistory, preOutcome, saveResponse } from '../core/questionnaire';
 import { HOLD_GRACE_S } from '../core/rules';
+import { explainQuestion } from '../core/agents/explainer';
+import { logAgent } from '../core/agents/llm';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
@@ -100,6 +102,8 @@ const state = {
   /** Visual feedback on the camera view: glow colour and "not in clear view" tinge. */
   viewClear: false,
   glowBadUntil: 0,
+  /** Break between reps: movement isn't counted until this time (performance.now ms). */
+  restUntil: 0,
   otherFaces: [] as Box[],
   /** Today's questionnaire answers for this plan (pre: before the first set; post: at the end). */
   pre: null as QResponse | null,
@@ -463,8 +467,11 @@ async function startSet() {
       state.lastRepAt = performance.now();
       dash.setHold(0);
       dash.addRep(repPoint(p, rep, n), performance.now());
-      if (cues) speak(cues.rep(n, rep, rep.tEnd), true);
-      if (countRule?.min_reps && n >= countRule.min_reps) endSet('target reached');
+      const last = !!countRule?.min_reps && n >= countRule.min_reps;
+      // "N reps done. Rest for ten seconds." Then a counted-down break before the next rep.
+      if (cues) speak(cues.rep(n, rep, rep.tEnd, last ? 0 : REST_S), true);
+      if (last) endSet('target reached');
+      else state.restUntil = performance.now() + REST_S * 1000;
     },
     onNewPeak: (repIdx) => state.keyframes.set(repIdx, { raw: snapshot(false), overlay: snapshot(true) }),
   });
@@ -480,6 +487,7 @@ async function startSet() {
 async function endSet(_why: string) {
   if (!recording() || !state.recorder) return;
   state.phase = 'review';
+  state.restUntil = 0; setRestHud(0);
   dash.setHold(0);
   dash.stop(performance.now());
   const reps = state.recorder.reps;
@@ -506,6 +514,7 @@ async function endSet(_why: string) {
     const kf = state.keyframes.get(worstRep(ev, reps));
     const images = [state.startFrame, kf?.raw, kf?.overlay].filter((x): x is string => !!x);
     narration = await narrate({ model: state.vlmModel }, p, ev, d, images);
+    logAgent({ t: new Date().toISOString(), agent: 'narrator', source: narration.source === 'vlm' ? 'model' : 'fallback', ms: narration.latency_ms, note: narration.rejected_reason });
   } else {
     narration = templateNarration(ev, d, state.vlmModel ? 'narration off' : 'no local VLM');
   }
@@ -668,10 +677,11 @@ function renderQn(speak = true) {
   const q = qs[qn.i];
   const chosen = qn.answers[q.id] ?? [];
   box.innerHTML = `${head}
-    <div class="qn-progress"><span>Question ${qn.i + 1} of ${qs.length}<button type="button" class="qn-listen" id="qn-listen" title="Read this question aloud">🔊 Read aloud</button></span><span class="qn-dots">${qs.map((_, k) => `<i class="${k < qn!.i ? 'done' : k === qn!.i ? 'now' : ''}"></i>`).join('')}</span></div>
+    <div class="qn-progress"><span>Question ${qn.i + 1} of ${qs.length}<button type="button" class="qn-listen" id="qn-listen" title="Read this question aloud">🔊 Read aloud</button><button type="button" class="qn-listen qn-explain-btn" id="qn-explain" title="The questionnaire assistant explains this question in plain words">? Explain this question</button></span><span class="qn-dots">${qs.map((_, k) => `<i class="${k < qn!.i ? 'done' : k === qn!.i ? 'now' : ''}"></i>`).join('')}</span></div>
     <h3 class="qn-q">${esc(q.text)}</h3>
     ${q.multi ? '<p class="qn-hint">Choose all that apply, then press Next.</p>' : ''}
     <div class="qn-options">${q.options.map((o) => `<button type="button" class="qn-opt${chosen.includes(o.id) ? ' chosen' : ''}" data-id="${o.id}" aria-pressed="${chosen.includes(o.id)}"><span class="qn-letter">${o.id}</span><span class="qn-text"><b>${esc(o.label)}</b>${o.detail ? `<small>${esc(o.detail)}</small>` : ''}</span></button>`).join('')}</div>
+    <div id="qn-explain-box"></div>
     <div class="qn-nav"><button type="button" class="link" id="qn-back"${qn.i === 0 ? ' disabled' : ''}>← Back</button>${q.multi ? `<button type="button" class="primary" id="qn-next"${chosen.length ? '' : ' disabled'}>Next →</button>` : ''}</div>`;
   box.querySelectorAll<HTMLButtonElement>('.qn-opt').forEach((b) => (b.onclick = () => {
     if (!qn) return;
@@ -691,6 +701,14 @@ function renderQn(speak = true) {
     if (!qn) return;
     const opts = q.options.map((o) => `${o.id}: ${o.label}`).join(' ');
     say(`${qn.i === 0 ? `${qnIntro(qn.part)} ` : ''}${q.text} ${opts}`.replace(/(\d+)\s*[–-]\s*(\d+)/g, '$1 to $2'), true);
+  };
+  box.querySelector<HTMLButtonElement>('#qn-explain')!.onclick = async () => {
+    const out = box.querySelector<HTMLElement>('#qn-explain-box')!;
+    out.innerHTML = '<p class="qn-explain">Explaining…</p>';
+    const ex = await explainQuestion(state.vlmModel ? { model: state.vlmModel } : null, q);
+    if (!qn || QUESTIONS[qn.part][qn.i] !== q) return; // moved on meanwhile
+    out.innerHTML = `<p class="qn-explain">${esc(ex.text)}<small>${ex.source === 'model' ? 'Explained by the questionnaire assistant (local AI). It never suggests an answer.' : 'Standard explanation.'}</small></p>`;
+    say(ex.text, true);
   };
   const back = box.querySelector<HTMLButtonElement>('#qn-back');
   if (back) back.onclick = () => { if (qn && qn.i > 0) { qn.i--; renderQn(); } };
@@ -781,7 +799,8 @@ function loop() {
     setPosition('Step into view', 'bad');
     setFeedback('none', false);
     state.lastLandmarks = null; state.readySince = 0;
-    if (recording() && now - state.lastRepAt > IDLE_END_S * 1000) endSet('idle');
+    updateRest(now);
+    if (recording() && !state.restUntil && now - state.lastRepAt > IDLE_END_S * 1000) endSet('idle');
     return;
   }
   state.lastLandmarks = { lms };
@@ -805,7 +824,8 @@ function loop() {
   if (ready) { if (!state.readySince) state.readySince = now; } else state.readySince = 0;
 
   let labels: AngleLabel[] = [];
-  if (recording() && state.recorder) {
+  updateRest(now);
+  if (recording() && state.recorder && !state.restUntil) {
     const fs = state.recorder.push({ t: now / 1000, measures, yawDeg: yaw });
     if (cues && recording()) speak(cues.frame(fs));
     // Red at once when a limit is crossed; back to green only after a short steady moment.
@@ -823,6 +843,7 @@ function loop() {
     const n = state.recorder.reps.length;
     if (recording() && now - state.lastRepAt > (n ? IDLE_END_S : IDLE_END_S * 2.5) * 1000) endSet('idle');
   } else {
+    if (recording()) { dash.tick(now); dash.setHold(0); } // resting between reps
     labels = ex.tracked.map((m) => {
       const r = measures[key(m, MEASURES[m].axial ? 'left' : side)];
       return r ? { measure: m, side, value: r.value, delta: 0, color: 'rgba(255,255,255,0.7)' } : null;
@@ -837,6 +858,25 @@ function loop() {
     if (g) drawGhost(ctx, g, W, matched);
   }
   drawSkeleton(ctx, lms, W, H, side, labels);
+}
+
+/** The break between reps: count down on the video, then "Next rep. Go." (idle timing restarts). */
+function updateRest(now: number) {
+  if (!state.restUntil) return;
+  if (!recording()) { state.restUntil = 0; setRestHud(0); return; }
+  const left = (state.restUntil - now) / 1000;
+  if (left > 0) { setRestHud(Math.ceil(left)); return; }
+  state.restUntil = 0;
+  setRestHud(0);
+  state.lastRepAt = now;
+  say('Next rep. Go.', true);
+  dash.setCue('Next rep. Go.');
+}
+
+function setRestHud(seconds: number) {
+  const el = $('hud-rest');
+  el.classList.toggle('show', seconds > 0);
+  if (seconds > 0) el.querySelector('b')!.textContent = String(seconds);
 }
 
 /** Green/red glow around the camera view, red tinge when the patient is not in clear view. */
