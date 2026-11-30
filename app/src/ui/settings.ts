@@ -22,6 +22,12 @@ const TABS: Tab[] = ['surgery', 'sideweek', 'details'];
 const saved = loadPlan();
 // Start from this session's plan (if one was being edited), else the saved plan, else week 1 defaults.
 let plan: PlanChoice = currentPlan() ?? { ...DEFAULT_PLAN };
+// Opened from a landing-page plan card (?therapy=id): pre-select it and go to side & week.
+const preset = new URLSearchParams(location.search).get('therapy');
+if (preset && THERAPIES.some((x) => x.id === preset)) {
+  plan = { ...plan, therapy: preset };
+  history.replaceState(null, '', '/settings.html#sideweek');
+}
 let model: DeltaModel = SEED_MODEL;
 let tab: Tab = (TABS.includes(location.hash.slice(1) as Tab) ? location.hash.slice(1) : saved ? 'details' : 'surgery') as Tab;
 

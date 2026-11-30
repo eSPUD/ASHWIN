@@ -14,12 +14,12 @@ import { Narration, listVisionModels, narrate, templateNarration, unload, warmUp
 import { DeltaModel, SEED_MODEL, withCalibration } from '../core/uncertainty';
 import { Cue, CueEngine } from '../core/cues';
 import { TargetAngle, targetAngles } from '../core/target';
-import { cardFromPlan, currentPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
+import { activeExercises, cardFromPlan, currentPlan, doseFor, loadPlan, therapyOf } from '../core/plan';
 import { PhaseEntry, RED_FLAGS, entryFor, exerciseForPhase, phaseFor, phaseLabel, rpeFor } from '../core/progression';
 import { HEADLINE, PAIN_ADVICE, PainLevel, WORD, checklist, nextStepLabel, planTitle, setupText } from '../core/plain';
 import { Pose, PoseVariant } from './pose';
 import { AngleLabel, drawSkeleton } from './draw';
-import { say, sayCue, setSpeech } from './speech';
+import { currentVoice, femaleVoices, onVoices, say, sayCue, setSpeech, setVoice } from './speech';
 import { Dashboard, RepStatus } from './dashboard';
 import { Box, FaceTracker, MultiFaceTracker, faceBox, pixelate } from './privacy';
 import { pickNearest } from '../core/select';
@@ -104,7 +104,7 @@ async function init() {
     if (cal.ok) { state.deltaModel = withCalibration(await cal.json()); renderPlan(); }
   } catch { /* literature seeds */ }
   await loadPose('full');
-  await startWebcam().catch((e) => { console.warn('webcam unavailable', e); $('setup-hint').textContent = 'Camera unavailable: allow camera access, or choose Settings → Camera → Video file.'; });
+  await syncCamera(); // the camera only runs in weeks that have camera-coached exercises
   initVlm();
   requestAnimationFrame(loop);
 }
@@ -119,6 +119,44 @@ async function startWebcam() {
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
   video.srcObject = stream; video.loop = false;
   await video.play();
+}
+
+function stopCamera() {
+  (video.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
+  video.srcObject = null;
+  video.removeAttribute('src');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+/** Camera on only when this week has something to coach; off (and never requested) otherwise. */
+async function syncCamera() {
+  if (restWeek()) { stopCamera(); return; }
+  if (video.srcObject || video.getAttribute('src')) return;
+  await startWebcam().catch((e) => { console.warn('webcam unavailable', e); $('setup-hint').textContent = 'Camera unavailable: allow camera access, or choose Settings → Camera → Video file.'; });
+}
+
+/** First week after this one that has a camera-coached exercise (own plan only). */
+function nextCoachedWeek(): number | null {
+  if (!THERAPY || !MY_PLAN) return null;
+  for (let w = MY_PLAN.week + 1; w <= 52; w++) if (activeExercises(THERAPY, w).length) return w;
+  return null;
+}
+
+/** Rest weeks: hide the camera stage and say clearly why, what to do instead, and when coaching starts. */
+function renderRestPanel() {
+  const rest = restWeek();
+  $('rest-panel').hidden = !rest;
+  for (const sel of ['.video-wrap', '.start-row', '.gauge', '.dash']) document.querySelector<HTMLElement>(`.stage ${sel}`)!.hidden = rest;
+  $('result-box').hidden = rest; // no sets this week, so no after-set feedback
+  if (!rest) return;
+  const ph = MY_PLAN ? phaseFor(MY_PLAN.week) : null;
+  $('rest-why').textContent = `In ${ph ? `${ph.name.toLowerCase()} (${phaseLabel(ph)})` : 'this phase'}, your plan has no exercises for the camera to coach. These movements are done gently on your own or with your therapist:`;
+  $('rest-todo').innerHTML = allExercises(state.card).map((e) => {
+    const en = entryNow(e);
+    return `<li><b>${esc(EXERCISES[e].label)}</b> <span class="tag">${en?.mode === 'passive' ? 'with your therapist' : 'not yet'}</span><br>${esc(en?.text ?? '')}</li>`;
+  }).join('');
+  const nw = nextCoachedWeek();
+  $('rest-next').innerHTML = nw ? `Camera coaching starts in <b>week ${nw}</b>. Until then, follow your therapist's instructions and watch for the warning signs listed on this page.` : '';
 }
 
 async function initVlm() {
@@ -178,11 +216,13 @@ function renderPlan() {
   $('exercise-list').querySelectorAll<HTMLButtonElement>('button[data-ex]').forEach((b) => (b.onclick = () => selectExercise(b.dataset.ex as ExerciseId)));
 
   // Exercise header.
+  renderRestPanel();
+  void syncCamera();
   if (restWeek()) {
     const ph = MY_PLAN ? phaseFor(MY_PLAN.week) : null;
     $('exercise-step').textContent = ph ? `${ph.name} · ${phaseLabel(ph)}` : '';
-    $('exercise-title').textContent = 'No camera-guided exercises this week';
-    $('setup-hint').textContent = allExercises(state.card).map((e) => `${EXERCISES[e].label}: ${entryNow(e)?.text ?? ''}`).join(' ');
+    $('exercise-title').textContent = 'No camera exercises this week';
+    $('setup-hint').textContent = 'Your camera is switched off for this week.';
   } else {
   const idx = state.card.exercises.indexOf(state.exercise);
   $('exercise-step').textContent = `Exercise ${idx + 1} of ${state.card.exercises.length} · set ${Math.min((state.sets[state.exercise] ?? 0) + 1, setsGoal())} of ${setsGoal()}`;
@@ -238,6 +278,14 @@ function bindControls() {
     await warmUp({ model: next }).then(() => chip('chip-vlm', `AI: ${next} (local)`, 'ok')).catch(() => chip('chip-vlm', 'AI: offline', 'bad'));
   };
   $<HTMLInputElement>('tts').onchange = (e) => setSpeech((e.target as HTMLInputElement).checked);
+  // Coach voice: female on-device voices only; the choice is remembered on this device.
+  onVoices(() => {
+    const sel = $<HTMLSelectElement>('voice');
+    const vs = femaleVoices();
+    sel.innerHTML = vs.length ? vs.map((v) => `<option value="${esc(v.name)}">${esc(v.name.replace(/ \(English \((.*)\)\)/, ' ($1)'))} · ${v.lang}</option>`).join('') : '<option>System default</option>';
+    sel.value = currentVoice();
+  });
+  $<HTMLSelectElement>('voice').onchange = (e) => { setVoice((e.target as HTMLSelectElement).value); say("Hi, I'm your ASHWIN coach.", true); };
   $<HTMLSelectElement>('source').onchange = (e) => {
     if ((e.target as HTMLSelectElement).value === 'file') $<HTMLInputElement>('file').click();
     else { video.src = ''; startWebcam(); }
